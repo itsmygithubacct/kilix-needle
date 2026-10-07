@@ -1,5 +1,6 @@
-• Done.
+• Example step 1 done.
 
 › fix the failing te
 
-  gpt-6.1-sol high · 58% context left · ~/gpu_terminal/kilix
+  model-x high · ~/project · Example task title
+  ← for agents · ? for shortcuts

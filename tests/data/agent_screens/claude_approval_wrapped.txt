@@ -1,0 +1,10 @@
+ Do you want to allow this
+ operation on the
+ example target?
+
+   Yes / No
+
+────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents
