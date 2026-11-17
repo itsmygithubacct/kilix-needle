@@ -16,6 +16,9 @@ Reference for [kilix-needle](../README.md).
 | `system_dispatch.py` | grammar-first routing, proposal-only fallback and system request history |
 | `system_normalize.py` | model query normalization, schema validation and request grounding |
 | `system_model.py` | verified weights/runtime profile for the tuned system normalizer |
+| `admin_job.py` | the admin tool schemas, complete-request checks, and what is refused or needs a person |
+| `admin_exec.py` | looking first, the exact commands, and running them in order |
+| `admin_cli.py` | `kilix-needle admin` |
 | `jobs.py` | per-job evaluation sets and model-selection boundaries |
 | `router.py` | the job router: grammar claims and the checked-in linear classifier |
 | `router_train.py` | the router's deterministic trainer, check and threshold selection |

@@ -96,6 +96,7 @@ in [docs/workflows.md](docs/workflows.md).
 | `agents` | `kilix-needle agents REQUEST` | Coding-agent sessions ([below](#the-agents-job)) |
 | `files` | `kilix-needle files REQUEST` | Read-only file search and previews ([files guide](docs/files.md)) |
 | `system` | `kilix-needle system REQUEST` | Read-only resources, processes, services, journal and packages ([system job](docs/system.md)) |
+| `admin` | `kilix-needle admin REQUEST` | Changes this machine: services, processes, packages and updates, after one confirmation ([admin job](docs/admin.md)) |
 | logs | `kilix-needle logs ...` | Recorded pane logs, with citations ([below](#read-pane-logs)) |
 | `tmux` | `kilix-needle tmux --socket PATH REQUEST` | One tmux server on an explicit socket ([tmux guide](docs/tmux.md)) |
 | `pty` | `kilix-needle pty REQUEST` | Persistent pane sessions ([pty guide](docs/pty.md)) |
@@ -401,6 +402,7 @@ explains the numbers.
 - [docs/panes.md](docs/panes.md) — the panes job: what it can do, why it asks and what it refuses
 - [docs/apps.md](docs/apps.md) — the apps job; [docs/apps-controls.md](docs/apps-controls.md) — its exact controls
 - [docs/system.md](docs/system.md) — the system job, its normalizer and its filters
+- [docs/admin.md](docs/admin.md) — the admin job: services, processes, packages and updates
 - [docs/other-jobs.md](docs/other-jobs.md) — file search, tmux, persistent pane sessions and structured actions
 - [docs/files.md](docs/files.md), [docs/tmux.md](docs/tmux.md), [docs/pty.md](docs/pty.md), [docs/actions.md](docs/actions.md) — the guides for those jobs
 - [docs/desktop.md](docs/desktop.md) and [docs/windows.md](docs/windows.md) — experimental desktop and Windows actions

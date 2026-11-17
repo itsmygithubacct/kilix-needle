@@ -15,6 +15,7 @@ Requests are grouped into these jobs:
 | `agents` | `kilix-needle agents REQUEST` | Launch, resume, wait for and message coding-agent sessions |
 | `files` | `kilix-needle files REQUEST` | Read-only file search, listings and previews in a named scope |
 | `system` | `kilix-needle system REQUEST` | Read resources, processes, services, journal entries and installed package information |
+| `admin` | `kilix-needle admin REQUEST` | Change this machine: control a service, signal a process, install or remove packages, refresh or apply updates. An explicit verb: never routed to, no tuned model. See [the admin job](admin.md). |
 | logs | `kilix-needle logs …` | Read and search local pane logs, with citations |
 | `tmux` | `kilix-needle tmux --socket PATH REQUEST` | Exact tmux session and pane control on an explicit socket |
 | `pty` | `kilix-needle pty REQUEST` | Persistent pane sessions: list, show, read the tail, archived journals, end one by its exact ID |
@@ -34,6 +35,7 @@ The checks decide; a proposer that invents a call gets it refused.
 | `agents` | Exact calls first. Every proposal must match the checked clauses. | The dedicated launcher requests elevated permissions. It waits for human consent. |
 | `files` | the grammar; a trained research model was not promoted | Scopes and filters must be exact; the model refused too rarely (4/40) |
 | `system` | the grammar first, then a tuned normalizer that only *proposes* for unfamiliar wording | The grammar is exact but narrow; model proposals never collect on their own |
+| `admin` | the checks read the whole request; for wording they do not read, the base Needle model only *proposes* | Every action changes the machine: a proposal runs only when a person at a terminal confirms it |
 | logs | a baseline reader, no model | It reads, it doesn't act |
 | `tmux` | a whole-request grammar, no model | One explicit operation with exact targets and literal input |
 | `pty` | a whole-request grammar, no model | One operation, IDs read as opaque literals, the only mutation is an exact-ID kill with consent |
