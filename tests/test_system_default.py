@@ -49,6 +49,20 @@ class DefaultRoutes(unittest.TestCase):
         self.assertEqual(runtime.calls, 1)
         factory.assert_called_once()
 
+    def test_cli_empty_model_proposal_explains_that_nothing_was_read(self):
+        runtime, output = Runtime(), io.StringIO()
+        with mock.patch.object(runtime, "complete", return_value={"function_calls": []}) as complete, \
+             mock.patch.object(needle_cli, "open_runtime", return_value=runtime), \
+             mock.patch.object(system_collect.Collector, "collect") as collect, \
+             mock.patch("sys.stdout", output):
+            self.assertEqual(needle_cli.main(["system", "--json", UNKNOWN]), 1)
+        record = json.loads(output.getvalue())
+        self.assertFalse(record["collection_performed"])
+        self.assertIn("Nothing was read.", record["note"])
+        self.assertTrue(record["hint"].startswith("accepted forms:"))
+        complete.assert_called_once()
+        collect.assert_not_called()
+
     def test_cli_baseline_unknown_skips_model(self):
         output = io.StringIO()
         with mock.patch.object(needle_cli, "open_runtime", side_effect=AssertionError("model opened")), \

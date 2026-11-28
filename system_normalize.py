@@ -294,7 +294,8 @@ def plan(request, classify):
                        reasons=("missing function_calls list",), protocol_error=True)
     if not calls:
         return _result("refused", "clarify", raw_reply=reply,
-                       reasons=("classifier did not propose a read",))
+                       reasons=("The classifier did not propose a read. Nothing was read. "
+                                "The hint lists accepted forms.",))
     if len(calls) > 3:
         return _result("refused", "decline", raw_reply=reply,
                        reasons=("more than three calls",), protocol_error=True)
