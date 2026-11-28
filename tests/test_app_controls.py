@@ -326,7 +326,8 @@ class CommandAdapter(unittest.TestCase):
 
 class SocketAdapters(unittest.TestCase):
     def serve(self, responses, kind=socket.SOCK_STREAM):
-        directory = tempfile.TemporaryDirectory(prefix="needle-control-")
+        # The endpoint needs a short absolute path with no linked parents.
+        directory = tempfile.TemporaryDirectory(prefix="needle-control-", dir="/tmp")
         self.addCleanup(directory.cleanup)
         path = str(Path(directory.name) / "control.sock")
         listener = socket.socket(socket.AF_UNIX, kind)
@@ -437,7 +438,7 @@ class ReviewR18(unittest.TestCase):
     def test_a_linked_parent_directory_is_refused(self):                     # KN-R18-02
         import socket as socketlib
         import tempfile
-        with tempfile.TemporaryDirectory(prefix="kn-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="kn-", dir="/tmp") as tmp:
             real = os.path.join(tmp, "real")
             os.mkdir(real)
             server = socketlib.socket(socketlib.AF_UNIX, socketlib.SOCK_STREAM)

@@ -80,7 +80,8 @@ class Generation3(unittest.TestCase):
             self.assertIsNotNone(error)
 
     def test_hung_completion_is_killed_reaped_and_closed(self):
-        with self.runtime(timeout=.2) as runtime:
+        with self.runtime() as runtime:
+            runtime.timeout = .2
             process = runtime._process
             with self.assertRaisesRegex(libengine.LibEngineError, 'did not answer'):
                 runtime.complete('hang')
@@ -91,7 +92,8 @@ class Generation3(unittest.TestCase):
         worker = self.root/'partial.py'
         worker.write_text('import sys,time\nsys.stdin.readline()\nprint(\'{"ok":true}\',flush=True)\n'
                           'sys.stdin.readline()\nsys.stdout.write(\'{"partial":\');sys.stdout.flush()\ntime.sleep(30)\n')
-        with patch.object(libengine, '_WORKER', str(worker)), self.runtime(timeout=.2) as runtime:
+        with patch.object(libengine, '_WORKER', str(worker)), self.runtime() as runtime:
+            runtime.timeout = .2
             process = runtime._process
             with self.assertRaisesRegex(libengine.LibEngineError, 'did not answer'):
                 runtime.complete('anything')
