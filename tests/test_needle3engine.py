@@ -126,7 +126,8 @@ with load({str(self.root/'fake.so')!r}) as lib, load({str(self.root/'weights')!r
             for _ in range(100):
                 try:
                     exited = Path(f'/proc/{child}/stat').read_text().rsplit(')',1)[1].split()[0] == 'Z'
-                except FileNotFoundError:
+                except (FileNotFoundError, ProcessLookupError):
+                    # The process can exit before either open() or read().
                     exited = True
                 if exited:
                     break
