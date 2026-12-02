@@ -52,7 +52,7 @@ DEFAULTS = {
 }
 UNIT = r"[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,127}"
 PACKAGE = r"[a-z0-9][a-z0-9+.-]*(?::[a-z0-9-]+)?"
-PATH = r"/(?:[A-Za-z0-9_+.,@%=-]+/)*[A-Za-z0-9_+.,@%=-]*"
+PATH = r"/(?:[A-Za-z0-9_+.@%=-]+/)*[A-Za-z0-9_+.@%=-]*"
 COMMAND = r"[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}"
 SINCE = (r"(?:today|yesterday|[1-9][0-9]{0,2} (?:minutes?|hours?|days?) ago"
          r"|[0-9]{4}-[0-9]{2}-[0-9]{2}(?: [0-9]{2}:[0-9]{2}(?::[0-9]{2})?)?(?: [uU][tT][cC])?)")
@@ -220,7 +220,7 @@ def _parse(request):
         single = _clause(text)
         if single:
             return single
-        parts = re.split(r" and (?:then )?", text, flags=re.I)
+        parts = re.split(r",? and (?:then )?", text, flags=re.I)
         if 2 <= len(parts) <= 3:
             groups = [_clause(part) for part in parts]
             if all(groups) and sum(len(group) for group in groups) <= 3:

@@ -80,7 +80,7 @@ class ReviewedShapes(unittest.TestCase):
     def test_a_date_and_time_is_a_start(self):
         got = reads("Show journal errors for nightly-sync since 2026-09-29 19:52:00 UTC.")
         self.assertEqual(got[0][1]["since"], "2026-09-29 19:52:00 UTC")
-        self.assertEqual(got[0][1]["identifier"], "nightly-sync")
+        self.assertEqual(got[0][1]["unit"], "nightly-sync.service")
         self.assertEqual(reads("errors since 2026-09-29T08:05Z")[0][1]["since"], "2026-09-29 08:05 UTC")
         for bad in ("errors since 2026-13-40 10:00", "errors since 2026-09-29 25:61"):
             with self.subTest(bad=bad):
@@ -244,3 +244,40 @@ class SlotReaders(unittest.TestCase):
                         "delete the old logs", "vacuum the journal"):
             with self.subTest(request=request):
                 self.assertIsNone(system_agent.canonical(request))
+
+class CompleteRequests(unittest.TestCase):
+    def test_unit_suffix_status(self):
+        self.assertEqual(system_job.parse("backup.service status"),
+                         [system_job.action("services", unit="backup")])
+
+    def test_bare_logs_name_is_a_unit(self):
+        self.assertEqual(system_job.parse("logs for Backup"),
+                         [system_job.action("journal", unit="Backup")])
+
+    def test_priority_remark_is_never_a_target(self):
+        self.assertIsNone(reads("what happened in the logs over the last 45 min, just errors"))
+
+    def test_explicit_boot_and_time_survive_together(self):
+        self.assertEqual(system_job.parse("errors since 20 minutes ago, this boot only"),
+                         [system_job.action("journal", priority="err", boot="current", since="20 minutes ago")])
+
+    def test_shared_unit_is_never_dropped(self):
+        self.assertIsNone(reads("status of cups and its logs from last boot"))
+
+    def test_embedded_wildcard_is_never_stripped(self):
+        self.assertIsNone(reads("is libfoo.? installed"))
+
+    def test_path_separator_is_never_part_of_the_target(self):
+        with self.assertRaises(ValueError):
+            system_job.normalize("packages", {"operation": "owner", "target": "/bin/id,"})
+        self.assertEqual(system_job.parse("which package owns /bin/id, and is coreutils installed"),
+                         [system_job.action("packages", operation="owner", target="/bin/id"),
+                          system_job.action("packages", operation="status", target="coreutils")])
+
+    def test_extra_instructions_and_ambiguous_filters_hold(self):
+        for request in ("is jq installed (but only if root)", "show disk usage; identify the users",
+                        "logs for nginx including other machines", "errors scope user scope system",
+                        "warnings priority err", "show the ssh service status and return its name",
+                        "journal from the previous boot, this boot only", "is curl installed and "):
+            with self.subTest(request=request):
+                self.assertIsNone(reads(request))
