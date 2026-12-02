@@ -17,7 +17,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual((result["path"], result["decision"], result["trust"]),
                          ("grammar", "read", "grammar"))
         classify.assert_not_called()
-        for request in ("show update service",):
+        for request in ("show backup service",):
             with self.subTest(request=request):
                 self.assertEqual(normalizer.plan(request, classify)["path"], "grammar")
         classify.assert_not_called()
@@ -28,7 +28,7 @@ class PlanTests(unittest.TestCase):
 
     def test_natural_unknown_wording_can_be_a_proposal(self):
         reply = proposal(("processes", {"sort": "cpu", "limit": 12}))
-        result = normalizer.plan("Could you rank processes by CPU, first 12?", lambda _: reply)
+        result = normalizer.plan("Could you rank processes by CPU, first 12, cheers?", lambda _: reply)
         self.assertEqual((result["path"], result["decision"], result["trust"]),
                          ("model", "read", "model_proposal"))
         self.assertEqual(result["raw_reply"], reply)
@@ -71,7 +71,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(old["decision"], "clarify")
 
     def test_schema_limits_grounding_and_whole_list(self):
-        request = "rank processes by memory, first 12, and show disk space on /Data"
+        request = "rank processes by memory, first 12, and show disk space on /Data, cheers"
         valid = proposal(("processes", {"sort": "memory", "limit": 12}),
                          ("resources", {"kind": "disk", "path": "/Data"}))
         self.assertEqual(normalizer.plan(request, lambda _: valid)["decision"], "read")

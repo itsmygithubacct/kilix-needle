@@ -192,7 +192,7 @@ class Route(unittest.TestCase):
         return SimpleNamespace(read=lambda request: calls)
 
     def test_a_bundle_read_is_admitted_only_through_the_checks(self):
-        request = "anything in the journal for nginx"
+        request = "anything odd in the journal for nginx"
         good = self.stub([["journal", {"unit": "nginx"}]])
         plan = system_normalize.plan(request, None, bundle=good)
         self.assertEqual((plan["path"], plan["trust"]), ("bundle", "bundle"))
@@ -215,7 +215,7 @@ class Route(unittest.TestCase):
     def test_a_failing_bundle_is_an_abstention(self):
         def boom(_request):
             raise RuntimeError("broken")
-        plan = system_normalize.plan("anything in the journal for nginx", None, bundle=SimpleNamespace(read=boom))
+        plan = system_normalize.plan("anything odd in the journal for nginx", None, bundle=SimpleNamespace(read=boom))
         self.assertEqual(plan["path"], "refused")
 
     def test_dispatch_collects_an_admitted_bundle_read(self):
@@ -229,13 +229,13 @@ class Route(unittest.TestCase):
         collector = Collector()
         bundle = self.stub([["journal", {"unit": "nginx"}]])
         with mock.patch("system_bundle.default", return_value=bundle):
-            record = system_dispatch._dispatch("anything in the journal for nginx", None,
+            record = system_dispatch._dispatch("anything odd in the journal for nginx", None,
                                                SimpleNamespace(dry_run=False), collector=collector)
         self.assertEqual(record["query_source"], "system bundle")
         self.assertTrue(record["collection_performed"])
         self.assertEqual(collector.queries[0].args["unit"], "nginx.service")
         with mock.patch("system_bundle.default", return_value=bundle):
-            record = system_dispatch._dispatch("anything in the journal for nginx", None,
+            record = system_dispatch._dispatch("anything odd in the journal for nginx", None,
                                                SimpleNamespace(dry_run=False), baseline=True,
                                                collector=Collector())
         self.assertNotEqual(record["query_source"], "system bundle")
