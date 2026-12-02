@@ -105,6 +105,12 @@ class Host:
         if ak._broker_id(pane)!=step['target']['broker']:
             raise WorkflowError('the target pane identity changed')
         coding=pane.get('coding_session') or {}
+        if 'pane' in step.get('args', {}):
+            live = ak.pane_processes(pane)
+            if (not live.items() & step.get('processes', {}).items()
+                    or coding.get('state', 'live') != 'live'
+                    or coding.get('session_id') != step.get('session_id')):
+                raise WorkflowError('the target agent process or session changed')
         observed_cwd=coding.get('cwd') or pane.get('cwd')
         if (ak.PROVIDER_AGENT.get(coding.get('provider'))!=step['agent']
                 or not isinstance(observed_cwd,str) or not Path(observed_cwd).is_absolute()
@@ -155,6 +161,10 @@ class Host:
                 pane=ak.find_pane(a['pane'],agent=a.get('agent'),broker=a.get('broker'),
                                   caller_pane=source['pane_id'],snapshot=self.snapshot())
                 coding=pane['coding_session']
+                step['processes'] = ak.pane_processes(pane)
+                if not step['processes']:
+                    raise WorkflowError('the target agent process ended during planning')
+                step['session_id'] = coding.get('session_id')
                 agent=ak.PROVIDER_AGENT[coding['provider']]
                 directory=Path(coding.get('cwd') or pane['cwd']).resolve()
             else:
@@ -242,12 +252,16 @@ def run(request,calls,*,operation_id,cwd=None,dry_run=False,host=None,journal=No
         if saved is None:
             # Complete host preflight before the first side effect.
             steps=[host.prepare(a,cwd,source,operation_id+'.'+str(i)) for i,a in enumerate(admission.actions)]
-            previous=set()
+            launched=set()
+            messaged=set()
             for step in steps:
                 target=(step.get('agent'),step.get('cwd'))
-                if step['kind'] in ('wait','tell') and target in previous:
+                pane = step.get('target', {})
+                identity = (pane.get('pane_id'), pane.get('broker'))
+                if step['kind'] in ('wait','tell') and (target in launched or identity in messaged):
                     raise WorkflowError('this batch depends on a new agent turn; request its follow-up separately')
-                if step['kind'] in ('agent','tell'):previous.add(target)
+                if step['kind']=='agent':launched.add(target)
+                if step['kind']=='tell':messaged.add(identity)
             saved={'operation_id':operation_id,'fingerprint':fingerprint,'steps':steps,'items':[],'created_unix':time.time()}
         if dry_run or expected_plan is not None:
             # Revalidate the complete batch under the journal lock before recording any intent.

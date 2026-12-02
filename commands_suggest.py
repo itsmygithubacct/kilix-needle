@@ -60,7 +60,9 @@ BARE_PATH = re.compile(r'(?<![\w"./~])((?:~|\.\.?)?/[^\s;,?"\']+)')
 # A name after a word of place is a directory unless it is one of the grammar's own words for a place.
 _NAME = r'([^\s;,?"\'\u201c\u201d\u2018\u2019]+)'
 _LEAD = r'(?:(?:the|my|a|an|this|that|our|your|its|new|fresh|current|same|working|present)\s+)*'
-BARE_NAME = re.compile(r'\b(?:in|inside|within|under|at|from)\s+(?:of\s+)?' + _LEAD + _NAME
+BARE_NAME = re.compile(r'\b(?:in|inside|within|under|at|from)\s+(?:of\s+)?' + _LEAD
+                       + r'(?:(?:directory|dir|folder|repo|repository|project)\s+(?:(?:named|called)\s+)?'
+                       r'(?!in\b|at\b|on\b|with\b|and\b|for\b|to\b|where\b))?' + _NAME
                        + r'|\b(?:directory|dir|folder|repo|repository)\s+(?:called\s+|named\s+)?' + _NAME, re.I)
 LOCATED = re.compile(r'\b(?:in|inside|within|under|at|from|directory|dir|folder|repo|repository|project)\s*'
                      r'(?:called\s+|named\s+)?$', re.I)
@@ -90,7 +92,7 @@ MODEL_CUE = re.compile(r'\b(?:model|using|with|on|use)\s+(?:the\s+)?(?:model\s+)
 NOT_MODELS = {'a', 'an', 'the', 'model', 'claude', 'codex', 'new', 'session', 'tab', 'split', 'right', 'left',
               'it', 'this', 'that', 'here', 'task', 'me', 'my', 'its', 'top', 'bottom'}
 MORE_CUE = re.compile(r'\b(?:and|then|also|plus|both|afterwards|next)\b|;', re.I)
-PLACE_WORD = {'right': re.compile(r'\bright(?:-hand)?\b', re.I), 'left': re.compile(r'\bleft(?:-hand)?\b', re.I),
+PLACE_WORD = {'right': re.compile(r'\bright(?:-hand)?\b(?!\s+(?:here|now|away|there|then|off|after|before)\b)', re.I), 'left': re.compile(r'\bleft(?:-hand)?\b', re.I),
               'up': re.compile(r'\b(?:above|top|upper)\b|\bup\s+(?:split|pane)|\b(?:split|pane)\s+up\b', re.I),
               'down': re.compile(r'\b(?:down|below|beneath|under|underneath|bottom|lower)\b', re.I)}
 PLACE_CUE = re.compile(r'\b(?:split|pane|tab|right|left|above|below|beneath|under|underneath|over|up|down|top|'
@@ -309,7 +311,7 @@ def plan_text(calls, texts=()):
 
 def _identity(call):
     args = call['arguments']
-    return call['name'], args.get('agent') or args.get('app'), args.get('directory')
+    return call['name'], args.get('agent') or args.get('app'), args.get('directory'), args.get('pane'), args.get('broker')
 
 
 def _in_order(calls, plain):
@@ -361,6 +363,26 @@ def _left_out(calls, paths, texts, directions):
 CUT_OFF = re.compile(r'\b(?:in|to|with|for|at|from|on|of|the|a|an|and|then)[\s.!]*$', re.I)
 
 
+# Refuse incomplete readings before asking a model. Inspect the instruction head
+# separately from its copied message so a status report inside a message is data.
+_REPORT = re.compile(r"^\s*(?:(?:i|we|they)\s+)?(?:(?:have|had|already|just)\s+)*"
+                     r"(?:started|launched|opened|messaged|sent|told|waited)\b", re.I)
+_HANDOVER = re.compile(r"(?:^|[.\n]\s*)(?:instructions|handover|handoff)\s*:", re.I)
+
+
+def _unread_detail(request, paths, texts, masked):
+    if _REPORT.match(masked) or _HANDOVER.search(masked):
+        return 'report'
+    if any(re.fullmatch(r'(?:pane|#)?[0-9]+', path, re.I) for path in paths):
+        return 'target'
+    if re.search(r'\[[^]\n]+\]', re.sub(r'\[TEXT \d+\]', '', masked)):
+        return 'model'
+    split = contract._payload_split(request)
+    if split and split[1] in texts and (contract._ask_clause(split[1]) or not contract._payload_ok(split[1])):
+        return 'unread text'
+    return None
+
+
 def refusal(request, calls):
     """Why the request's own words rule this plan out, or None. Every
     suggested plan is held to these rules, whichever model made it."""
@@ -368,6 +390,13 @@ def refusal(request, calls):
     paths = list(dict.fromkeys(mentions))
     agents, apps, directions = _named(paths, plain)
     panes = targets(request)
+    why = _unread_detail(request, paths, texts, _masked)
+    if why:
+        return why
+    bound, _ = _walk_bound(_masked)
+    grok_panes = {pane for pane, agent in (bound or {}).items() if agent == 'grok'}
+    if re.search(r'\bgrok\b', _without_bound_grok(_masked, plain), re.I):
+        return 'unnamed'
     if not (agents or apps or panes):
         return 'unnamed'
     if NOT_NOW.search(plain):
@@ -381,14 +410,25 @@ def refusal(request, calls):
     for call in calls:
         name, args = call['name'], call['arguments']
         agent = name.split('_')[1] if name.startswith('start_') else args.get('agent')
-        if agent is not None and agent not in agents or 'app' in args and args['app'] not in apps:
+        if args.get('pane') in grok_panes and agent != 'grok':
+            return 'unnamed'
+        named_grok = agent == 'grok' and args.get('pane') in grok_panes
+        if ((agent is not None and agent not in agents and not named_grok)
+                or ('app' in args and args['app'] not in apps)):
             return 'unnamed'
         if any(key in args and args[key] not in pool for key, pool in pools.items()):
             return 'reworded'       # an argument the request does not hold word for word
         if args.get('place', 'tab') != 'tab' and directions and args['place'] not in directions:
             return 'unnamed'
-        if args.get('place', 'tab') != 'tab' and not PLACE_CUE.search(plain):
+        if args.get('place', 'tab') != 'tab' and not PLACE_CUE.search(WALK_RIGHT_AWAY.sub(' ', plain)):
             return 'unnamed'
+    launches = [call for call in calls if call['name'].startswith('start_')]
+    if (len(launches) > 1 and PAIRED.search(plain) and len(directions) == 1
+            and re.search(r'\b(?:both|splits|panes)\b', plain, re.I)
+            and any(call['arguments'].get('place') not in directions for call in launches)):
+        return 'unused'
+    if not contract._sendable(request, calls):
+        return 'unread text'
     if len({_identity(call) for call in calls}) < len(calls):
         return 'repeated'
     if _left_out(calls, paths, texts, directions):
@@ -612,14 +652,15 @@ def walk_refuses(request):
         return 'unnamed'
     if NOT_NOW.search(plain):
         return 'conditional'
-    why = _walk_panes(request, masked, plain, panes)
+    why = _unread_detail(request, paths, texts, masked) or _walk_panes(request, masked, plain, panes)
     if why:
         return why
     typed = masked
     for path in sorted(paths, key=len, reverse=True):
         if re.search(r'[/~.]', path):       # a path as typed, not a word the copier took for a name
             typed = typed.replace(path, ' ')
-    why = (walk_limit(plain) or ('target' if agents and re.search(r'\bwindows?\b', plain, re.I) else None)
+    screen = _without_bound_grok(masked, plain)
+    why = (walk_limit(screen) or ('target' if agents and re.search(r'\bwindows?\b', plain, re.I) else None)
            or next((why for why, cue in WALK_LIMITS if why in ('negated', 'later') and cue.search(typed)), None))
     # (the copier may take "messaging" or "hour" for a name: those two read the words as typed)
     if why:
@@ -674,6 +715,15 @@ def _walk_bound(masked):
     return bound, at
 
 
+def _without_bound_grok(masked, plain):
+    # A named Grok pane supports wait and message. Any other Grok mention
+    # still hits the unsupported-agent guard.
+    bound = sum(m[1].lower() == 'grok' for m in WALK_BOUND.finditer(masked))
+    if bound and len(re.findall(r'\bgrok\b', plain, re.I)) == bound:
+        return re.sub(r'\bgrok\b', '    ', plain, flags=re.I)
+    return plain
+
+
 def _walk_panes(request, masked, plain, panes):
     """Why a request that names a pane, or a pane without its number, gets no plan from the walk, or None."""
     if not panes:
@@ -697,8 +747,6 @@ def _walk_panes(request, masked, plain, panes):
         free = free[:start] + ' ' * (end - start) + free[end:]
     if any(cue.search(free) for agent, cue in AGENT_CUE.items() if agent in bound.values()):
         return 'target'     # "tell claude in pane 2: x; then wait for claude": the second may be the first
-    if 'grok' in bound.values():
-        return 'other agent'        # the rules hold an agent to claude or codex
     return None
 
 
@@ -1291,7 +1339,9 @@ def _clauses(context):
                     for text in context['texts']]
     for target in context['targets']:      # a pane and broker copied as written; the agent only if named
         where = {key: value for key, value in target.items() if value is not None}
-        for agent in [None] + context['agents']:
+        bound, _ = _walk_bound(context['masked'])
+        agents = ['grok'] if (bound or {}).get(target['pane']) == 'grok' else [None] + context['agents']
+        for agent in agents:
             who = {'agent': agent} if agent else {}
             out.append({'name': 'wait_for_agent', 'arguments': {**who, **where}})
             out += [{'name': 'message_agent', 'arguments': {**who, **where, 'text': text}}
@@ -1415,6 +1465,8 @@ def _paned(context, calls):
             joins = list(JOIN.finditer(plain[:at]))
             beside = plain[joins[-1].end() if joins else 0:at]      # "then nudge the codex in pane 9"
             said = {name for name, cue in AGENT_CUE.items() if cue.search(beside)}
+            if re.search(r'\bgrok\b', beside, re.I):
+                said.add('grok')
             if said != ({args['agent']} if 'agent' in args else set()):
                 return False    # the agent beside a pane is the one its clause names, and only that one
         elif talks and args.get('agent') in {other['arguments'].get('agent') for other in calls
@@ -1495,7 +1547,7 @@ def _ruled_out(context):
         return 'unsupported'
     if re.search(r'(?:[,;:]|\b(?:and|then|also|next|second|third|finally))[\s.!?]*$', context['masked'], re.I):
         return 'incomplete'     # "start claude in ~/x; second," and nothing after it
-    if OTHER_AGENT.search(context['plain']):
+    if OTHER_AGENT.search(_without_bound_grok(context['masked'], context['plain'])):
         return 'unnamed'
     for found in SINGLE.finditer(context['plain']):
         before = context['plain'][:found.start()]
@@ -2027,6 +2079,9 @@ def suggest(request, choose=None, *, propose=None, limits=None, plan=None):
     no plan.
     A decision model that cannot be asked offers nothing."""
     if not possible(request):
+        return None
+    paths, texts, _, masked, _ = spans(request)
+    if _unread_detail(request, paths, texts, masked):
         return None
     built = None
     if choose is not None:

@@ -483,6 +483,31 @@ def _foreground(pane: dict) -> str:
     return ", ".join(dict.fromkeys(names)) or str(process.get("name") or "nothing Kilix can name")
 
 
+def pane_processes(pane: dict) -> dict[str, str]:
+    """Live process identities for this session, including Linux start times."""
+    identities = {}
+    coding, process = pane.get("coding_session"), pane.get("process")
+    if not isinstance(coding, dict) or not isinstance(process, dict):
+        return identities
+    foreground = process.get("foreground")
+    if not isinstance(foreground, list):
+        return identities
+    visible = {item["pid"] for item in foreground
+               if isinstance(item, dict) and type(item.get("pid")) is int}
+    pids = coding.get("live_pids")
+    for pid in pids if isinstance(pids, list) else ():
+        if type(pid) is not int or pid <= 0 or pid not in visible:
+            continue
+        try:
+            stat = (Path(PROC_ROOT) / str(pid) / "stat").read_bytes()
+            fields = stat.rsplit(b") ", 1)[1].split()
+            if fields[0] not in (b"Z", b"X", b"x") and fields[19].isdigit():
+                identities[str(pid)] = fields[19].decode("ascii")
+        except (IndexError, OSError):
+            continue
+    return identities
+
+
 def find_pane(pane: str, *, agent: str | None = None, broker: str | None = None,
               caller_pane: int | None = None, snapshot: list | None = None) -> dict:
     """The coding-agent pane a request names by number, verified; never a guess.
@@ -533,6 +558,8 @@ def find_pane(pane: str, *, agent: str | None = None, broker: str | None = None,
         raise AgentsError(f"the session in pane {number} reports no working directory; nothing is sent")
     if item.get("activity") == "agent":
         raise AgentsError(_unreadable(provider))
+    if not pane_processes(item):
+        raise AgentsError(f"pane {number} reports no verifiable live agent process; nothing is sent")
     return item
 
 

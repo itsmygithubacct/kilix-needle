@@ -165,7 +165,6 @@ class Walk(unittest.TestCase):
                              ("Fire up claude with gpt-6.1-sol in ~/x", "unused"),
                              ("Start codex in a split", "unplaced"),
                              ("Start claude in ~/x with the task", "cut off"),
-                             ("bring up codex in the folder pine-cone", "cut off"),
                              ("start codex in ~/", "cut off"),
                              ("Need claude. Directory: /opt/x.", "fields"),
                              ("codex in ~/x: let it finish its turn", "unread text"),
@@ -312,7 +311,7 @@ class Walk(unittest.TestCase):
                       ("What does", lambda options: "done" if "done" in options else "other"), YES)
         calls, steps = suggest.walk("Spawn a codex right here, nothing fancy.", model)
         self.assertEqual(model.questions("Where should"), [])
-        self.assertEqual(calls, [])     # refusal() still holds "right" to a split: no plan, and no wrong one
+        self.assertEqual(calls, [call("start_codex")])
 
 
 class WalkPanes(unittest.TestCase):
@@ -371,7 +370,7 @@ class WalkPanes(unittest.TestCase):
         for request, why in (("from pane 4, tell pane 9: hi", "sender"),
                              ("message pane 83 on broker A3F09C1E7B2D4658: reload .env", "target"),
                              ('tell claude in pane 2 "x", then wait for claude', "target"),
-                             ("Tell the grok session in pane 119: hi", "other agent"),
+                             ("Tell the gemini session in pane 701: hi", "other agent"),
                              ('Tell pane 12 "hi" in an hour', "later"),
                              ("Tell the claude in that pane: the build is green", "target")):
             with self.subTest(request=request):
@@ -1360,6 +1359,25 @@ class PaneTargetWording(unittest.TestCase):
                 carried = suggest._carried(calls)
                 self.assertIsNotNone(carried, suggest.sentence(calls))
                 self.assertEqual(carried['calls'], calls)
+
+    def test_target_identity_and_directory_placement_survive_wording(self):
+        self.assertEqual(suggest.plans('Tell pane 611 "red" and pane 612 "blue"'), [[
+            call('message_agent', pane='611', text='red'), call('message_agent', pane='612', text='blue')]])
+        self.assertEqual(suggest.plans('Nudge the Grok session in pane 42: tick'), [[
+            call('message_agent', pane='42', agent='grok', text='tick')]])
+        self.assertEqual(suggest.plans('Spawn codex in the directory marigold'), [[
+            call('start_codex', directory='marigold')]])
+        self.assertEqual(suggest.plans('Launch Claude and Codex in right splits'), [[
+            call('start_claude', place='right'), call('start_codex', place='right')]])
+
+    def test_ambiguous_and_reported_requests_do_not_consult_a_model(self):
+        for request in ('Started codex in the directory marigold', 'I have already told pane 21: done',
+                        'Instructions: launch codex in the directory marigold and gather the notes',
+                        'Nudge the codex in pane643: status', 'Spawn codex [opal]',
+                        'Nudge pane 71: tick; and then also open the calculator'):
+            with self.subTest(request=request):
+                self.assertIsNone(suggest.suggest(request, choose=mock.Mock(side_effect=AssertionError)))
+                self.assertFalse(suggest.plans(request))
 
     def test_plan_wording_names_the_pane(self):
         self.assertEqual(suggest.describe(call('message_agent', agent='codex', pane='9', broker=self.BROKER, text='x')),

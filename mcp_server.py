@@ -589,12 +589,15 @@ class Server:
             caller_cwd = agents_kilix.calling_cwd()
         except Exception:       # noqa: BLE001 - as kilix_agents_act: no cwd, no 'here'
             caller_cwd = None
+        import commands_ask
+        import compact_runner
         jobs = ask.Jobs(lambda job: _LazyEngine(lambda: self._ensure_engine(job)),
                         lambda: self._ensure_engine("system"), confirm=needle_cli._never,
-                        agent=True, agents_cwd=caller_cwd, files_cwd=caller_cwd)
+                        agent=True, agents_cwd=caller_cwd, files_cwd=caller_cwd,
+                        commands=commands_ask.Session(cwd=caller_cwd))
         try:
             record = ask.ask(request, jobs, act=act, assume_yes=act and confirm)
-        except (asset.AssetError, EngineError, LibEngineError) as error:
+        except (asset.AssetError, EngineError, LibEngineError, agents_kilix.AgentsError, compact_runner.WorkflowError) as error:
             return {"content": [{"type": "text", "text": f"kilix-needle unavailable: {error}"}],
                     "isError": True}
         return _result(record, record["status"] != 0, request)

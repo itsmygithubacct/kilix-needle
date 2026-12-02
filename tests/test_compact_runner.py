@@ -1,3 +1,4 @@
+import os
 import support  # isolate live desktop and state before imports
 from contextlib import redirect_stdout
 import io
@@ -249,8 +250,8 @@ class PaneTargetRunner(unittest.TestCase):
 
     def agent_pane(self, number, provider, *, broker=BROKER, activity='idle', state='live'):
         return {'pane_id': number, 'broker': {'session_id': broker}, 'cwd': str(self.root), 'activity': activity,
-                'process': {'name': provider, 'foreground': [{'argv': [provider]}]},
-                'coding_session': {'provider': provider, 'cwd': str(self.root), 'state': state}}
+                'process': {'name': provider, 'foreground': [{'argv': [provider], 'pid': os.getpid()}]},
+                'coding_session': {'provider': provider, 'cwd': str(self.root), 'state': state, 'live_pids': [os.getpid()]}}
 
     def program_pane(self, number, program, *, activity='shell'):
         return {'pane_id': number, 'broker': {'session_id': self.BROKER}, 'cwd': str(self.root), 'activity': activity,
@@ -285,6 +286,38 @@ class PaneTargetRunner(unittest.TestCase):
         self.assertEqual(result['items'][0]['outcome'], 'submitted')
         self.assertEqual(self.sent, [['agent-control', 'send', '90', '--expect-broker', self.BROKER,
                                       '--text', 'rerun step 4 and report', '--submit']])
+
+    def test_pane_requires_a_live_process_at_plan_and_send(self):
+        for pids in (None, [], [False], [-1], [2**31]):
+            with self.subTest(pids=pids):
+                self.panes[90]['coding_session']['live_pids'] = pids
+                self.refused('Tell pane 90: check amber', 'no verifiable live agent process')
+        self.panes[90] = self.agent_pane(90, 'claude')
+        self.panes[90]['process']['foreground'][0]['pid'] += 1
+        self.refused('Tell pane 90: check amber', 'no verifiable live agent process')
+        self.panes[90] = self.agent_pane(90, 'claude')
+        step = self.host.prepare(compact.admit('Tell pane 90: check amber',
+            compact.exact_calls('Tell pane 90: check amber')).actions[0], str(self.root), SOURCE, 'amber')
+        self.panes[90]['coding_session']['live_pids'] = []
+        with self.assertRaisesRegex(runner.WorkflowError, 'process or session changed'):
+            self.host.start(step)
+        self.assertEqual(self.sent, [])
+
+    def test_two_agent_panes_in_one_directory_are_distinct_targets(self):
+        self.panes[91] = self.agent_pane(91, 'claude', broker='c' * 16)
+        self.run_request('Message pane 90: "blue"; then message pane 91: "green"')
+        self.assertEqual([argv[2] for argv in self.sent], ['90', '91'])
+
+    def test_mcp_ask_plans_a_verified_pane_without_loading_a_model(self):
+        import mcp_server
+        with patch.object(runner, 'Journal', return_value=self.journal):
+            server = mcp_server.Server(lambda *_: self.fail('exact routing loaded an engine'))
+            result = server.call_tool('kilix_ask_plan', {'request': 'Tell pane 90: check amber'})
+            self.assertFalse(result['isError'], result)
+            record = result['structuredContent']
+            self.assertEqual(record['route']['job'], 'commands')
+            self.assertEqual(record['items'][0]['step']['target']['pane_id'], 90)
+            self.assertEqual(self.sent, [])
 
     def test_a_named_agent_and_broker_must_match(self):
         self.run_request('tell the codex session in pane 91 on broker ' + 'c' * 16 + ': go on')
