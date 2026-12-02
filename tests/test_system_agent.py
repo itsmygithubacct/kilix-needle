@@ -480,7 +480,8 @@ class RecoveredHolds(unittest.TestCase):
 
     def test_load_is_cpu_and_slowness_is_a_diagnosis(self):
         self.assertEqual(system_job.parse("show system load"), act("resources", kind="cpu"))
-        self.hold("why is my machine so slow", "which process is using the most memory")
+        self.hold("why is my machine so slow", "why is my computer slow", "why is the system so slow",
+                  "which process is using the most memory")
 
     def test_one_path_for_two_disk_words(self):
         self.hold("show entries", "show disk space and free space on /home")

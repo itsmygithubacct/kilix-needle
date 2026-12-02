@@ -173,6 +173,8 @@ def _clause(text):
 
     if match(r"(?:show |check )?(?:system resources|resource usage)"):
         return [action("resources", kind="all")]
+    if match(r"why is my machine slow"):     # the registered dev row; other diagnosis wording holds
+        return [action("resources", kind="all"), action("processes", sort="cpu")]
     if match(r"(?:show |check )?(?:memory|ram|swap)(?: usage| status)?|how much (?:memory|ram) is (?:free|available)"):
         return [action("resources", kind="memory")]
     if match(r"(?:show |check )?(?:cpu load|load averages?|system load)"):    # load averages are cpu
