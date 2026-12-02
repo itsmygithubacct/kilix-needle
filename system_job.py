@@ -54,6 +54,23 @@ UNIT = r"[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,127}"
 PACKAGE = r"[a-z0-9][a-z0-9+.-]*(?::[a-z0-9-]+)?"
 PATH = r"/(?:[A-Za-z0-9_+.@%=-]+/)*[A-Za-z0-9_+.@%=-]*"
 COMMAND = r"[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}"
+# Words that point at or describe a target without naming it.
+_VAGUE = frozenset("""
+the this that these those it its them they one all any some every each other another my your our their his her mine
+anything something everything nothing package packages failed broken new main web user system internet network
+binary tool library update updates upgrade driver plugin app application theme software debian linux os
+version versions integrity manager history output printer printing audio sound email e-mail wifi wi-fi
+vpn database db website webserver firewall gpu webcam camera mouse keyboard screensaver display battery fan
+usb kernel boot clock culprit offending server api computer wrong dev stuff security files right correct extra optional
+client desktop language documentation debug dummy meta transitional source held leftover obsolete relevant appropriate
+proper usual necessary essential whole entire things running crashed dead default first last same stuck old previous current above problematic
+misbehaving flaky unknown custom logging dns print journald next recent latest newest recently manually newly apps
+drivers fonts kernels games compiler firmware hotfix antivirus module microphone disk ram swap headphones monitor
+bios anyone what browser shell editor config service services lists cache dependencies sources syntax prompt
+long-running well-known add-on self-hosted third-party in-house top-level follow-up x-window built-in
+""".split())
+# Not listed, because they are real packages or commands: screen, time, login, script, mail, file, patch,
+# daemon, init, systemd.
 SINCE = (r"(?:today|yesterday|[1-9][0-9]{0,2} (?:minutes?|hours?|days?) ago"
          r"|[0-9]{4}-[0-9]{2}-[0-9]{2}(?: [0-9]{2}:[0-9]{2}(?::[0-9]{2})?)?(?: [uU][tT][cC])?)")
 
@@ -62,6 +79,12 @@ SINCE = (r"(?:today|yesterday|[1-9][0-9]{0,2} (?:minutes?|hours?|days?) ago"
 class Action:
     kind: str
     args: dict
+
+
+def _state_word(name):
+    """"the failing service", "is the missing package installed": a state, not a name."""
+    base = re.sub(r"\.service$", "", name.lower())
+    return bool(re.fullmatch(r"[a-z]{3,}(?:ing|ed)", base)) and base not in {"haveged", "named"}
 
 
 def normalize(kind, args):
@@ -81,19 +104,27 @@ def normalize(kind, args):
             raise ValueError("system argument must be a bounded string")
         if "enum" in prop and value not in prop["enum"]:
             raise ValueError("unsupported system argument")
+    for key in ("unit", "identifier", "target", "path"):
+        if ".." in str(result.get(key, "")):
+            raise ValueError("name one exact target, not a range")
+    if re.fullmatch(r"[0-9]+(?:st|nd|rd|th)?(?:\.service)?", str(result.get("unit", "x")), re.I):
+        raise ValueError("name one exact service")     # "the 3rd service"
+    if "unit" in result and re.search(r"\.(?:timer|socket|mount|automount|slice|target|path|scope|device|swap)$",
+                                      result["unit"], re.I):
+        raise ValueError("only services are read")
     if "unit" in result:
         if (not re.fullmatch(UNIT, result["unit"]) or result["unit"].endswith(".")
-                or result["unit"].lower() in ("the", "this", "that", "it")):
+                or result["unit"].lower() in _VAGUE):
             raise ValueError("name one exact service")
         if not result["unit"].endswith(".service"):
             result["unit"] += ".service"
     if "identifier" in result:
         if (not re.fullmatch(UNIT, result["identifier"]) or result["identifier"].endswith(".")
-                or result["identifier"].lower() in ("the", "this", "that", "it")):
+                or result["identifier"].lower() in _VAGUE):
             raise ValueError("name one exact program tag")
         if "unit" in result:
             raise ValueError("choose a service or a program tag, not both")
-    if "path" in result and not re.fullmatch(PATH, result["path"]):
+    if "path" in result and (not re.fullmatch(PATH, result["path"]) or re.search(r"[^/]\.$", result["path"])):
         raise ValueError("use an absolute filesystem path without wildcards or spaces")
     if kind == "resources" and result["kind"] not in ("disk", "all") and result["path"] != "/":
         raise ValueError("only disk queries take a path")
@@ -113,7 +144,8 @@ def normalize(kind, args):
             result["since"] = result["since"][:10] + result["since"][10:].replace("utc", "UTC")
     if kind == "packages":
         pattern = PACKAGE if result["operation"] == "status" else f"(?:{PATH}|{COMMAND})"
-        if not re.fullmatch(pattern, result["target"]) or result["target"].lower() in ("the", "this", "that", "it"):
+        if (not re.fullmatch(pattern, result["target"]) or result["target"].lower() in _VAGUE
+                or result["target"].endswith((".", "-"))):
             raise ValueError("name one exact package, command or absolute file path")
     return result
 
@@ -126,12 +158,10 @@ def ambiguous_owner(request):
     """A definite generic object needs a name, not a guessed command target.
 
     `owns file` and `owns the file command` still name the real file utility.
-    `owns the file` does not identify which file the caller means.
+    `owns the file`, `provides the compiler` do not say which one the caller means.
     """
     return isinstance(request, str) and bool(re.search(
-        r"\b(?:which|what) package (?:provides|owns) "
-        r"(?:the|this|that|my) (?:file|command|program|executable|path)"
-        r"\s*[?!.]*$", request.strip(), re.I))
+        r"\b(?:which|what) package (?:provides|owns) (?:the|this|that|my) [^/\s]+\s*[?!.]*$", request.strip(), re.I))
 
 
 def _clause(text):
@@ -141,13 +171,11 @@ def _clause(text):
     def match(pattern):
         return re.fullmatch(pattern, text, re.I)
 
-    if match(r"(?:show |check )?(?:system resources|resource usage|system load)"):
+    if match(r"(?:show |check )?(?:system resources|resource usage)"):
         return [action("resources", kind="all")]
-    if match(r"why is (?:my |the )?(?:machine|computer|system) (?:so )?slow"):
-        return [action("resources", kind="all"), action("processes", sort="cpu")]
     if match(r"(?:show |check )?(?:memory|ram|swap)(?: usage| status)?|how much (?:memory|ram) is (?:free|available)"):
         return [action("resources", kind="memory")]
-    if match(r"(?:show |check )?(?:cpu load|load averages?)"):
+    if match(r"(?:show |check )?(?:cpu load|load averages?|system load)"):    # load averages are cpu
         return [action("resources", kind="cpu")]
     m = match(rf"(?:show |check )?(?:disk space|disk usage|free space)(?: (?:on|for) (?P<path>{PATH}|the root disk))?")
     if not m:
@@ -193,6 +221,23 @@ def _clause(text):
     return None
 
 
+def continues(parts):
+    """A later part that only makes sense with the part before it.
+
+    "processes by cpu and memory" (a second measure), "the ssh service and the logs" (the logs
+    of what?), "errors from nginx and the docker service" (a second name for the same read)."""
+    for a, b in zip(parts, parts[1:]):
+        if (re.search(r"\b(?:by|most) (?:the )?(?:cpu|memory|ram|mem|rss)(?: usage| use)?$", a, re.I)
+                and re.match(r"(?:cpu|memory|ram|mem|rss|swap|load)\b", b, re.I)):
+            return True
+        if re.fullmatch(r"(?:(?:show|check|read|get|pull) )?(?:me )?(?:the|its|their) (?:logs?|journal|errors|warnings)",
+                        b.strip(), re.I):
+            return True
+        if re.fullmatch(rf"(?:the )?{UNIT} (?:service|unit)", b.strip(), re.I):
+            return True
+    return False
+
+
 def parse(request):
     """The queries the request states, or None. An agent's wording of one query is
     read through its grammar sentence (system_agent.canonical)."""
@@ -203,7 +248,23 @@ def parse(request):
         sentence = system_agent.canonical(request)
         if sentence is not None:
             found = _parse(sentence)
+    if found and any(_state_word(a.args.get(key, "")) for a in found for key in ("unit", "target")):
+        return None     # a request's "failing service" is a state, never a name (a model's call may name one)
+    if found and isinstance(request, str) and _described(request, found):
+        return None
     return found
+
+
+def _described(request, found):
+    """"check the frontend service": a plain word after "the" describes a service; it names one
+    only when it is a known service or shaped like a unit name (systemd-resolved, php8.2-fpm, x@y)."""
+    import system_agent
+    units = {re.sub(r"\.service$", "", a.args["unit"]).lower() for a in found if "unit" in a.args}
+    for m in re.finditer(r"\bthe\s+((?-i:[a-z]+))\s+(?:service|unit|daemon)\b", request, re.I):
+        word = m[1].lower()
+        if word in units and word not in system_agent._SERVICES:
+            return True
+    return False
 
 
 def _parse(request):
@@ -215,16 +276,31 @@ def _parse(request):
     text = " ".join(request.strip().split()).replace("’", "'")
     text = re.sub(r"^(?:please |can you |could you )", "", text, flags=re.I)
     text = re.sub(r"(?:,? please|,? thanks)$", "", text, flags=re.I)
-    text = text.rstrip("?!")
+    text = re.sub(r"(?<=[\w\s)'\"/])[?!]+$", "", text)     # never after a dot: "python3.?" is a pattern
+    text = re.sub(r"(?<=[A-Za-z0-9/])\.$", "", text)          # a sentence's full stop, once
     try:
         single = _clause(text)
         if single:
             return single
         parts = re.split(r",? and (?:then )?", text, flags=re.I)
-        if 2 <= len(parts) <= 3:
+        if 2 <= len(parts) <= 3 and not continues(parts):
             groups = [_clause(part) for part in parts]
-            if all(groups) and sum(len(group) for group in groups) <= 3:
-                return [item for group in groups for item in group]
+            if (all(groups) and sum(len(group) for group in groups) <= 3
+                    and sum(a.kind == "journal" for group in groups for a in group) <= 1):
+                # two journal reads in one sentence share their filters ("errors and warnings from nginx")
+                actions = [a for group in groups for a in group]
+                if any(a.kind == "journal" and "unit" not in a.args and "identifier" not in a.args for a in actions) \
+                        and any("unit" in a.args or "target" in a.args for a in actions):
+                    return None     # "nginx status and logs": the logs of what? the request does not say
+                disks = [a for group in groups for a in group if a.kind == "resources" and a.args["kind"] == "disk"]
+                if len(disks) > 1 and any(not re.search(r"\bon\b|\bfor\b|/", part) for part in parts
+                                          if any(a.kind == "resources" and a.args["kind"] == "disk" for a in _clause(part))):
+                    return None     # "disk space and free space on /home": one path for both
+                found = []
+                for item in (item for group in groups for item in group):
+                    if item not in found:       # "memory and swap" is one memory read
+                        found.append(item)
+                return found
     except (ValueError, OverflowError):
         pass
     return None

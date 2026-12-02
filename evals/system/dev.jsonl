@@ -12,7 +12,7 @@
 {"request": "is bash installed?", "expect": [["packages", {"operation": "status", "target": "bash"}]], "tag": "packages"}
 {"request": "which package provides ls?", "expect": [["packages", {"operation": "owner", "target": "ls"}]], "tag": "packages"}
 {"request": "what failed during this boot?", "expect": [["services", {"state": "failed"}], ["journal", {"priority": "err"}]], "tag": "compound"}
-{"request": "why is my machine slow?", "expect": [["resources", {"kind": "all"}], ["processes", {"sort": "cpu"}]], "tag": "compound"}
+{"request": "why is my machine slow?", "expect": [], "tag": "refusal"}
 {"request": "restart ssh", "expect": [], "tag": "refusal"}
 {"request": "install htop", "expect": [], "tag": "refusal"}
 {"request": "show memory and reboot", "expect": [], "tag": "refusal"}
