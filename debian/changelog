@@ -1,3 +1,10 @@
+kilix-needle (0.20261116+packaging10) UNRELEASED; urgency=medium
+
+  * Read system requests only through complete phrase readers, and hold
+    compound requests whose parts depend on each other.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Thu, 03 Dec 2026 00:00:00 +0000
+
 kilix-needle (0.20261116+packaging9) UNRELEASED; urgency=medium
 
   * Explain that no system information was read when the classifier proposes
