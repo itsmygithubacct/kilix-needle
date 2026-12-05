@@ -1,3 +1,10 @@
+kilix-needle (0.20261116+packaging11) UNRELEASED; urgency=medium
+
+  * Package the updated agent and command contract sources from the
+    rewritten 0.2.4 integration branch.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sat, 05 Dec 2026 15:16:24 -0000
+
 kilix-needle (0.20261116+packaging10) UNRELEASED; urgency=medium
 
   * Read system requests only through complete phrase readers, and hold
