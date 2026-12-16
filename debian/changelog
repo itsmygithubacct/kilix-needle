@@ -1,3 +1,10 @@
+kilix-needle (0.20261116+packaging13) UNRELEASED; urgency=medium
+
+  * Wait for a new agent to become ready and report its pane.
+  * Keep the launch receipt across retries and interrupted checks.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Wed, 16 Dec 2026 17:10:27 +0000
+
 kilix-needle (0.20261116+packaging12) UNRELEASED; urgency=medium
 
   * Route explicit subagent requests to tb-agent in a new tmux session.

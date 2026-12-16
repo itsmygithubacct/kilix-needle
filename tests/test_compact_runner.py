@@ -40,6 +40,8 @@ class WorkflowTests(unittest.TestCase):
         p=patch.object(runner.apps_kilix,'_ready',return_value=True);self.ready=p.start();self.addCleanup(p.stop)
         p=patch.object(runner.compact_ready,'app_location',return_value=None);p.start();self.addCleanup(p.stop)
         p=patch.object(runner.compact_ready,'observe',return_value={'outcome':'pending'});p.start();self.addCleanup(p.stop)
+        # One observation per call unless a test sets the clock itself.
+        p=patch.object(runner,'LAUNCH_WAIT',0);p.start();self.addCleanup(p.stop)
 
     def patch(self,name,**kwargs):
         p=patch.object(ak,name,**kwargs);p.start();self.addCleanup(p.stop)
@@ -82,6 +84,89 @@ class WorkflowTests(unittest.TestCase):
         self.activity='idle';self.provider='claude'
         self.assertEqual(self.run_request()['status'],0)
         self.assertEqual(len(self.mutations()),1)
+
+    def clock(self,on_sleep=lambda now:None):
+        """A clock that only sleeping advances; returns the list of sleeps."""
+        now=[100.0];sleeps=[]
+        def sleep(seconds):
+            sleeps.append(seconds);now[0]+=seconds;on_sleep(now[0]-100)
+        for name,value in (('time',lambda:now[0]),('monotonic',lambda:now[0]),('sleep',sleep)):
+            p=patch.object(runner.time,name,side_effect=value);p.start();self.addCleanup(p.stop)
+        p=patch.object(runner,'LAUNCH_WAIT',15);p.start();self.addCleanup(p.stop)
+        return sleeps
+
+    def test_agent_that_becomes_ready_in_the_wait_is_done_in_one_call(self):
+        self.activity='starting';self.provider=None
+        def progress(elapsed):
+            if elapsed>=1:self.provider='claude';self.activity='agent'
+            if elapsed>=3:self.activity='idle'
+        sleeps=self.clock(progress)
+        result=self.run_request()
+        self.assertEqual((result['status'],result['items'][0]['outcome']),(0,'done'))
+        self.assertEqual(sum(sleeps),3)
+        self.assertEqual(len(self.mutations()),1)
+
+    def test_agent_waiting_for_sign_in_stays_pending_and_names_its_pane(self):
+        self.activity='agent'
+        sleeps=self.clock()
+        result=self.run_request()
+        self.assertEqual((result['status'],result['items'][0]['outcome']),(1,'pending'))
+        self.assertFalse(result['items'][0]['evidence']['agent_startup_verified'])
+        self.assertEqual(sum(sleeps),15)
+        self.assertEqual(len(self.mutations()),1)
+        shown=commands_ask.render(result)
+        self.assertIn('pending: pane 90. claude opened but is not ready',shown)
+        self.assertIn('sign-in',shown)
+
+    def test_interrupted_wait_keeps_the_receipt_and_never_replays(self):
+        self.activity='agent'
+        def interrupt(_elapsed):raise KeyboardInterrupt
+        self.clock(interrupt)
+        with self.assertRaises(KeyboardInterrupt):self.run_request()
+        [record]=(self.root/'journal').glob('*.json')
+        saved=json.loads(record.read_text())['items'][0]
+        self.assertEqual(saved['receipt']['evidence']['pane']['pane_id'],90)
+        self.activity='idle'
+        self.assertEqual(self.run_request()['status'],0)
+        self.assertEqual(len(self.mutations()),1)
+
+    def test_wait_for_a_working_session_still_observes_once(self):
+        self.activity='working'
+        sleeps=self.clock()
+        self.assertEqual(self.run_request('wait for claude here to finish')['items'][0]['outcome'],'pending')
+        self.assertEqual(sleeps,[])
+
+    def test_retry_uses_only_the_remaining_startup_time(self):
+        self.activity = 'agent'
+        with patch.object(runner.time, 'time', return_value=72):
+            self.assertEqual(self.run_request()['items'][0]['outcome'], 'pending')
+        sleeps = self.clock()
+        result = self.run_request()
+        self.assertEqual(sum(sleeps), 2)
+        self.assertEqual(result['items'][0]['outcome'], 'timed_out')
+        self.assertTrue(result['reused_operation'])
+        self.assertEqual(len(self.mutations()), 1)
+        self.activity = 'idle'
+        self.assertEqual(self.run_request()['items'][0]['outcome'], 'done')
+        self.assertEqual(sum(sleeps), 2)
+        self.assertEqual(len(self.mutations()), 1)
+
+    def test_startup_rejects_a_pane_replaced_while_waiting(self):
+        self.activity = 'agent'
+        sleeps = self.clock(lambda elapsed: setattr(self, 'broker', 'changed'))
+        result = self.run_request()
+        self.assertEqual(result['items'][0]['outcome'], 'failed')
+        self.assertEqual(sum(sleeps), runner.LAUNCH_POLL)
+        self.assertEqual(len(self.mutations()), 1)
+
+    def test_observation_error_retains_the_original_pane(self):
+        with patch.object(self.host, 'observe', side_effect=OSError('interrupted')):
+            first = self.run_request()['items'][0]
+        self.assertEqual(first['outcome'], 'uncertain')
+        self.assertEqual(first['receipt']['evidence']['pane']['pane_id'], 90)
+        with patch.object(self.host, 'recover', side_effect=AssertionError('receipt lost')):
+            self.assertEqual(self.run_request()['items'][0]['outcome'], 'done')
+        self.assertEqual(len(self.mutations()), 1)
 
     def test_late_startup_times_out_without_replay_and_can_be_observed_later(self):
         self.activity='starting';self.provider=None

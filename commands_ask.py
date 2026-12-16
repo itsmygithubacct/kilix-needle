@@ -87,6 +87,13 @@ def render(record):
             detail += ' ' + repr(step['args'])
         if step.get('target'):
             detail += f" (pane {step['target']['pane_id']})"
+        # Executed items carry the created pane in their receipt.
+        created = ((item.get('receipt') or {}).get('evidence') or {}).get('pane') or {}
+        if not detail and isinstance(created, dict) and isinstance(created.get('pane_id'), int):
+            detail = f"pane {created['pane_id']}"
+        if item.get('reason'):
+            reason = ''.join(ch if ch.isprintable() else ' ' for ch in str(item['reason']))
+            detail += ('. ' if detail else '') + reason[:240]
         lines.append((item.get('outcome', '') + ': ' + detail).rstrip(': '))
     if record.get('note'):
         lines.append(record['note'])

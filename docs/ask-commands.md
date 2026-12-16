@@ -2,6 +2,30 @@
 
 Reference for [kilix-needle](../README.md).
 
+## Check a pending agent launch
+
+When a new agent is still starting, Ask checks the same pane for up to
+15 seconds. A pending result names that pane. Check it for a sign-in or a
+folder trust prompt. Review the prompt yourself. Opening a pane alone
+does not show that the agent is ready to take requests.
+
+For a command that returned an operation ID, repeat the exact request from
+the original pane and folder. Pass that ID to `kilix ask --operation-id ID`
+or `kilix-needle ask --operation-id ID`. Keep the same command backend.
+Use the ID exactly as printed. A new ID creates a separate operation.
+For example, if the first command returns `ask-123`, use that ID in the
+second command. Substitute the actual ID from your own launch.
+
+```sh
+kilix ask --model grammar -- 'start claude here'
+kilix ask --model grammar --operation-id ask-123 -- 'start claude here'
+```
+
+The second confirmation checks the recorded pane without starting another
+copy. The original 30-second readiness window applies across checks. You
+can still check a timed-out launch after completing sign-in. When a step
+succeeds, Ask can proceed to later actions in that confirmed plan.
+
 ## Shared command backends
 
 Ask uses LFM2 Kilix Commands by default, with a common command grammar and

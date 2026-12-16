@@ -24,6 +24,12 @@ import compact_ready
 import kilix
 
 
+# Keep the first response bounded. A retry shares the original readiness window.
+LAUNCH_WAIT = 15
+LAUNCH_POLL = 0.5
+READINESS_TIMEOUT = 30
+
+
 class WorkflowError(RuntimeError):
     pass
 
@@ -219,10 +225,27 @@ class Host:
         except WorkflowError as error:
             return {'outcome':'failed','receipt':receipt,'reason':str(error)}
         activity=pane.get('activity')
-        return {'outcome':'done' if activity in ('idle','working') else 'failed' if activity=='failed' else 'pending',
+        result={'outcome':'done' if activity in ('idle','working') else 'failed' if activity=='failed' else 'pending',
                 'receipt':receipt,'evidence':{'pane':check['target'],'activity':activity,
                                            'agent_startup_verified':activity in ('idle','working'),
                                            'completion_verified':False}}
+        if result['outcome']=='pending':
+            result['reason'] = (step['agent'] + ' opened but is not ready. Check the pane for a sign-in '
+                                'or folder trust prompt.')
+        return result
+
+
+def _observe_agent(host, step, receipt, started):
+    # Look up the same pane and broker on every observation. Never start a
+    # second process here, including when resuming an interrupted operation.
+    remaining = READINESS_TIMEOUT - (time.time() - started)
+    deadline = time.monotonic() + min(LAUNCH_WAIT, max(0, remaining))
+    while True:
+        result = host.observe(step, receipt)
+        delay = deadline - time.monotonic()
+        if result['outcome'] != 'pending' or delay <= 0:
+            return result
+        time.sleep(min(LAUNCH_POLL, delay))
 
 
 def run(request,calls,*,operation_id,cwd=None,dry_run=False,host=None,journal=None,expected_plan=None):
@@ -263,6 +286,7 @@ def run(request,calls,*,operation_id,cwd=None,dry_run=False,host=None,journal=No
             prior=saved['items'][index] if index<len(saved['items']) else None
             if prior and prior['outcome'] in ('done','submitted'):continue
             if prior and prior['outcome']=='failed':break
+            receipt = None
             try:
                 if prior:
                     receipt=prior.get('receipt')
@@ -273,12 +297,22 @@ def run(request,calls,*,operation_id,cwd=None,dry_run=False,host=None,journal=No
                     saved['items'].append(prior)
                     save(saved)
                     receipt=host.start(step)
-                result=host.observe(step,receipt)
+                if step['kind'] == 'agent' and receipt.get('status') == 'created':
+                    # Record the identity before the first lookup, which may be interrupted.
+                    if prior.get('receipt') != receipt:
+                        prior['receipt'] = receipt
+                        save(saved)
+                    result = _observe_agent(host, step, receipt, prior.get('started_unix', time.time()))
+                else:
+                    result = host.observe(step, receipt)
             except (OSError,ValueError,ak.AgentsError,kilix.KilixError,WorkflowError) as error:
                 result={'outcome':'uncertain','reason':str(error)[:240]}
+                if receipt and receipt.get('status') == 'created':
+                    result['receipt'] = receipt
             result['started_unix']=prior.get('started_unix',time.time())
-            if result['outcome']=='pending' and time.time()-result['started_unix']>=30:
-                result.update(outcome='timed_out',reason='readiness was not verified within 30 seconds; retrying this operation ID only observes it')
+            if result['outcome']=='pending' and time.time()-result['started_unix']>=READINESS_TIMEOUT:
+                result.update(outcome='timed_out', reason='Readiness was not verified within 30 seconds. '
+                              'Retry this operation ID to check the existing launch.')
             saved['items'][index]=result;save(saved)
             if result['outcome'] not in ('done','submitted'):break
         complete=len(saved['items'])==len(saved['steps']) and all(i['outcome'] in ('done','submitted') for i in saved['items'])

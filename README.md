@@ -134,8 +134,10 @@ claude up`) and a direction after `the` or a session noun (`the Codex session
 left in ~/proj`) are not placements, and such requests are refused.
 
 At most four ordered command actions are admitted together. Host checks run
-for the complete batch before it starts, and pending readiness pauses later
-actions. Planning runs nothing; acting requires confirmation or `--yes`.
+for the complete batch before it starts. Ask checks a newly opened agent
+for up to 15 seconds. A pending launch pauses later actions. Check the
+named pane for sign-in or folder trust prompts. To run a plan, confirm it
+or supply `--yes`.
 Reuse the returned operation ID to check an incomplete operation without
 launching another copy or sending a message twice. A submitted message is
 reported as submitted; it does not imply the recipient completed the task.
