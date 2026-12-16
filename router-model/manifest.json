@@ -339,12 +339,18 @@
    "rule": "spent",
    "sha256": "f72c58307ce8a03fa83734ac095b54585b0f1fe2bb8eb0e295d12ba6c55f7ffd",
    "rows": 63
+  },
+  {
+   "path": "evals/router/agents-tmux.jsonl",
+   "rule": "labelled",
+   "sha256": "a7267f6f49666a96e33c522965f60c05567f0bbe92c0ecab3f36075e56ce260b",
+   "rows": 36
   }
  ],
  "rows": {
   "panes": 1580,
   "apps": 824,
-  "agents": 438,
+  "agents": 474,
   "files": 341,
   "system": 417,
   "logs": 220,
@@ -355,8 +361,8 @@
  },
  "artifact": {
   "path": "router-model/router.json",
-  "sha256": "9fde80a7c4e5e765e38376c2473e192145674ff470a4cdc506cd18870d0179d8",
-  "bytes": 2261310
+  "sha256": "fde1127d130582e3ccff35474f0898d7277f90c4c5496a94633af5e5690711f8",
+  "bytes": 2270210
  },
  "relabels": {
   "path": "evals/router/relabels.jsonl",
@@ -366,10 +372,10 @@
   "rule": "lowest p in 0.50..0.95 (step 0.01) whose accepted cross-validation rows are at least 98.5% correct",
   "folds": "grouped 5-fold: job eval files and spent held-out sets whole, router files in 5 text-hash chunks",
   "selected": 0.57,
-  "coverage": 0.9371,
-  "accepted_accuracy": 0.9857,
-  "cv_accuracy": 0.9652,
-  "cv_macro_recall": 0.9642,
+  "coverage": 0.9381,
+  "accepted_accuracy": 0.985,
+  "cv_accuracy": 0.9647,
+  "cv_macro_recall": 0.9633,
   "frozen": "2026-10-19, before any router held-out row was read (target 99.5%); round 2 set the target to 98.5% before any round-2 held-out row was read",
   "report": "router-model/selection.json"
  }

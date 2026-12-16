@@ -72,6 +72,10 @@ All training text is ours. None of it comes from a third-party dataset.
   (the first 300 by sha256 of the text) from the desktop-action job's own
   generated training queries (`data-v3/train.jsonl`, 2026-10-19).
 
+- **`evals/router/agents-tmux.jsonl`** contains 36 hand-written requests to
+  launch Claude, Codex or Grok through `tb-agent`. They name the subagent,
+  tmux session or launcher explicitly. They belong to the agents job.
+
 ## Retraining and checking
 
 ```sh
@@ -115,7 +119,7 @@ round 4 relabelled 3 more, 0.57 again.
 
 | Measure | Value |
 |---|---:|
-| Cross-validation accuracy | 96.5% (macro recall 96.4%) |
+| Cross-validation accuracy | 96.5% (macro recall 96.3%) |
 | Selected threshold | 0.57 |
-| Rows above the threshold | 93.7% |
-| Accuracy above the threshold | 98.6% |
+| Rows above the threshold | 93.8% |
+| Accuracy above the threshold | 98.5% |

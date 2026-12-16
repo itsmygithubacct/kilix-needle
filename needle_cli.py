@@ -303,7 +303,7 @@ def _named_job(job: str, request: str) -> tuple[str, list, str] | None:
         return None
     while words and words[0] in _JOB_FLAGS:
         flags.append(words.pop(0))
-    if "--baseline" in flags and target != "system":
+    if "--baseline" in flags and target not in ("system", "agents"):
         return None
     return (target, flags, " ".join(words)) if words else None
 
@@ -582,14 +582,19 @@ def _shell_input_refusal(entry: dict, error: "kilix.ShellInputUnverified") -> No
 
 def run_agents_request(engine, request: str, options: Options,
                        confirm: Callable[[str], bool] = _terminal_confirm, *,
-                       cwd: str | None = None) -> dict:
+                       cwd: str | None = None, baseline: bool = False) -> dict:
     """One agents-job request, as the same record as run_request."""
     def exact(request):
         # A request the agents grammar reads completely needs no model; its
         # calls are admitted by the same checks (agents.exact_calls).
         import agents
         found = agents.exact_calls(request)
-        return run_agents_calls(request, found, options, cwd=cwd) if found else None
+        if found:
+            return run_agents_calls(request, found, options, cwd=cwd)
+        if baseline or agents.subagent_request(request):
+            return {"request": request, "status": 1, "items": [],
+                    "note": "No complete agent launch, wait or message matched the grammar."}
+        return None
 
     return _recorded("agents", engine, request, options,
                      lambda request, calls: run_agents_calls(request, calls, options, cwd=cwd),
@@ -769,7 +774,7 @@ def handle(engine: Engine, request: str, *, dry_run: bool = False, assume_yes: b
                                           model_label=model_label)
     elif job == "agents":
         record = run(engine, request, options, _never if agent else _terminal_confirm,
-                     cwd=os.getcwd())
+                     cwd=os.getcwd(), baseline=baseline)
     else:
         record = run(engine, request, options, _never if agent else _terminal_confirm)
     print(json.dumps(record, ensure_ascii=False) if as_json else
@@ -1040,14 +1045,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--engine", metavar="FILE",
                         help="a local copy of the pinned engine instead of the installed asset")
     parser.add_argument("--root", help="the Kilix content root, if not inherited from Kilix")
+    if job in ("system", "agents"):
+        parser.add_argument("--baseline", action="store_true",
+                            help="use only the explicit grammar and disable model fallback")
+    if job == "agents":
+        parser.description = ("Launch coding sessions, wait or send messages. Explicit subagents "
+                              "use tb-agent --new and bypass approval and trust prompts.")
     if job == "system":
         parser.description = "Read-only Linux diagnostics: resources, processes, services, journal and installed packages."
-        parser.add_argument("--baseline", action="store_true",
-                            help="use only the explicit grammar; disable model fallback")
         parser.add_argument("--suggest", action="store_true",
                             help="suggest read-only queries for an unfamiliar request; collect nothing")
     args = parser.parse_args(argv)
-    named = _named_job(job, " ".join(args.request))
+    # An exact-only invocation stays in its selected grammar.
+    named = None if getattr(args, "baseline", False) else _named_job(job, " ".join(args.request))
     if named:
         # The request itself opens with a job ("agents start codex in /x", or a
         # whole "kilix-needle system --json ..." line): run it as that job.
@@ -1077,7 +1087,7 @@ def main(argv: list[str] | None = None) -> int:
         return int(bool(suggestion.get("runtime_error") or suggestion.get("protocol_error")))
     modes = dict(dry_run=args.dry_run, assume_yes=args.yes, as_json=args.json,
                  agent=args.agent, under_overlay=args.under_overlay, job=job)
-    if job == "system":
+    if job in ("system", "agents"):
         modes["baseline"] = args.baseline
     try:
         # An exact request needs no engine at all (review KN-R18-03): an apps

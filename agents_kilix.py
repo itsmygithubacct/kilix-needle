@@ -1,6 +1,8 @@
 """Carry out admitted agents-job actions through Kilix's own tools.
 
-- A launch is `kilix agent-control new-tab|split`, anchored to the caller's
+- An explicit subagent launches with tb-agent --new in a fresh tmux session.
+  This bypasses provider permissions and accepts supported trust prompts.
+- A pane launch is `kilix agent-control new-tab|split`, anchored to the caller's
   own pane (its broker identity checked), with the directory resolved here.
   It records the client's trust for exactly that directory
   (`--trust-folder`), and adds an approval skip only when Kilix's
@@ -33,6 +35,7 @@ import re
 import shlex
 import subprocess
 import time
+import uuid
 
 import agents
 import kilix
@@ -569,8 +572,76 @@ def launch_argv(action: agents.Action, directory: Path, pane: int, broker: str) 
     return argv
 
 
+def _launch_subagent(entry: dict, *, cwd: str | None, dry_run: bool) -> None:
+    """Launch a single fresh session. Never paste a brief into an existing pane."""
+    args = entry["args"]
+    directory = resolve_dir(args["dir"], cwd=cwd)
+    provider = args["agent"]
+    session = args.get("session")
+    if not session:
+        suffix = "<auto>" if dry_run else uuid.uuid4().hex[:12]
+        session = f"{provider}-{suffix}"
+    argv = ["tb-agent", session, provider, "--new", "-C", str(directory), "--timeout", "120"]
+    entry.update(session=session, directory=str(directory))
+    prompt = args.get("prompt")
+    if prompt is not None:
+        argv += ["--prompt", "-"]
+    extra = []
+    if args.get("model"):
+        extra += ["--model", args["model"]]
+    effort = args.get("effort")
+    if effort:
+        if provider == "codex":
+            extra += ["-c", "model_reasoning_effort=" + json.dumps(effort)]
+        else:
+            extra += ["--effort" if provider == "claude" else "--reasoning-effort", effort]
+    if extra:
+        argv += ["--", *extra]
+    if dry_run:
+        entry.update(outcome="would", argv=argv)
+        return
+    # stdout on failure can include terminal text. Only report checked fields.
+    try:
+        result = subprocess.run(argv, input=prompt or "", capture_output=True,
+                                encoding="utf-8", timeout=165)
+    except FileNotFoundError as error:
+        raise AgentsError("tb-agent is missing. Install plebian-os-tools.") from error
+    except (OSError, subprocess.TimeoutExpired, UnicodeError) as error:
+        raise AgentsError(f"tb-agent did not confirm launch. Check session {session}.") from error
+    failures = {3: "login_required", 4: "needs_attention", 5: "timeout", 6: "conflict"}
+    if result.returncode:
+        state = failures.get(result.returncode, "error")
+        entry["state"] = state
+        raise AgentsError(f"tb-agent reported {state} for session {session}")
+    try:
+        data = json.loads(result.stdout)
+    except ValueError:
+        data = None
+    expected = "prompt_sent" if prompt else "ready"
+    if not (isinstance(data, dict) and data.get("ok") is True and data.get("state") == expected
+            and data.get("created") is True and data.get("launched") is True
+            and data.get("agent") == provider and data.get("session") == session
+            and data.get("cwd") == str(directory) and data.get("permissions_bypassed") is True
+            and data.get("prompt_sent") is bool(prompt)
+            and data.get("ready") is (not prompt) and data.get("idle") is (not prompt)
+            and type(data.get("pid")) is int and data["pid"] > 0
+            and isinstance(data.get("pane"), str)
+            and re.fullmatch(re.escape(session) + r":[0-9]+\.[0-9]+", data["pane"])):
+        raise AgentsError(f"unverified tb-agent result. Check session {session} before retrying.")
+    entry.update(outcome="done", state=expected, tmux_pane=data["pane"], pid=data["pid"],
+                 permissions_bypassed=True)
+
+
 def summary(entry: dict) -> str:
     args = entry.get("args", {})
+    if entry["kind"] == "subagent":
+        session = entry.get("session", args.get("session", "automatic"))
+        directory = entry.get("directory", args.get("dir"))
+        words = f"start {args['agent']} with tb-agent in new tmux session {session} in {directory}"
+        for key in ("model", "effort", "prompt"):
+            if key in args:
+                words += f", {key} {args[key]}"
+        return words + " (bypasses approval prompts and accepts workspace trust)"
     if entry["kind"] == "agent":
         words = f"start {args.get('agent')} in {args.get('dir')}"
         if args.get("resume"):
@@ -617,6 +688,9 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
         entry = {"kind": action.kind, "args": dict(action.args)}
         results.append(entry)
         try:
+            if action.kind == "subagent":
+                _launch_subagent(entry, cwd=cwd, dry_run=dry_run)
+                continue
             if action.kind == "agent":
                 prompt = action.args.get("prompt")
                 if prompt is not None and (not isinstance(prompt, str)

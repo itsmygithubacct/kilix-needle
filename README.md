@@ -233,6 +233,26 @@ described in [docs/logs.md](docs/logs.md).
 
 ## The agents job
 
+Ask for a **subagent** to create a fresh tmux session through `tb-agent`.
+Use a trusted workspace. This launcher bypasses provider approvals and
+accepts supported folder, hook and MCP trust prompts. Install
+`plebian-os-tools` and sign in to the chosen CLI first.
+
+```sh
+kilix-needle agents --baseline --dry-run --json 'start a Codex subagent named lint here to check the tests'
+kilix grammar agents 'launch a Claude subagent named docs here with model claude-opus-5-5 and medium effort to review the guide'
+kilix-needle agents 'tb-agent review grok -C ~/project --prompt Review the patch'
+```
+
+The agents grammar reads these requests directly. `--baseline` also disables
+model fallback for other agents requests. The grammar accepts one fresh
+launch at a time. Omit the session name to generate one. It always uses
+`--new` and sends a brief on standard input. A duplicate name returns a
+conflict. Use `tb attach NAME` to sign in or inspect the session. A
+`prompt_sent` receipt confirms submission. Review the result separately.
+
+Ordinary pane requests keep using Kilix controls.
+
 `kilix-needle agents "…"` starts Claude Code, Codex, Grok or Qwen OMP
 (`qwen-omp`) in an existing directory, waits for a session, or sends it a
 message. Launches open a new tab by default; a request can choose a split,
@@ -248,7 +268,7 @@ kilix-needle agents "tell the codex session in kilix not to push"
 
 The MCP tools are `kilix_agents_plan` and `kilix_agents_act`. The plan tool
 and CLI `--dry-run` resolve the request without performing its actions.
-The model sees three tools: `agent`, `wait` and `tell`.
+The job exposes `agent`, `subagent`, `wait` and `tell`.
 
 **Consent and checks.** An admitted agents request is itself permission to
 run; it needs neither a second confirmation nor `--yes` or `confirm_risky`.
@@ -256,8 +276,8 @@ The checks require every proposed action and argument to match the request,
 including the directory, client, model, resume target and exact message or
 task text. If any part is refused, nothing runs. Actions execute in order
 and stop on the first failure. Starting a client records trust for that
-directory. Approval skipping follows Kilix's coding-yolo setting; a request
-cannot turn it on.
+directory. Pane approval skipping follows Kilix's coding-yolo setting.
+Explicit subagents use the permission settings of `tb-agent` described above.
 
 **Directories and sessions.** Use an absolute path, `~/…`, or `here` for
 the calling pane's directory. Named aliases come from

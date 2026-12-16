@@ -33,6 +33,9 @@ class Session:
 
     @staticmethod
     def recognizes(request, job=None):
+        import agents
+        if agents.subagent_request(request):
+            return False
         calls = commands_contract.exact_calls(request)
         if not calls:
             return False

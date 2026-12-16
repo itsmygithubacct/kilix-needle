@@ -106,21 +106,17 @@ TOOL_LIST += [
          "required": ["request"], "additionalProperties": False}},
 ]
 _AGENTS_REQUEST = {"type": "string",
-                   "description": "e.g. 'open codex in kilix-needle: review commit a42973f', "
-                                  "'tell the claude session in the os repo to run the suite'"}
+                   "description": "e.g. 'start a Codex subagent named lint in /work to review tests'"}
 TOOL_LIST += [
     {"name": "kilix_agents_plan",
-     "description": "Preview a coding-agent request (claude, codex, grok, qwen-omp: start, "
-                    "wait, message); runs nothing. kilix_agents_act runs the same checks.",
+     "description": "Preview a coding-agent request. Runs nothing. kilix_agents_act runs the same checks.",
      "inputSchema": {"type": "object", "properties": {"request": _AGENTS_REQUEST},
                      "required": ["request"], "additionalProperties": False}},
     {"name": "kilix_agents_act",
-     "description": "Do it: start an agent in a directory (new tab or split; optional task, "
-                    "model, resume; trusts the folder for that client), wait until a session "
-                    "is idle or asks something, or message a session (held while it awaits "
-                    "an approval). The request is the consent. Approval skips follow Kilix's "
-                    "coding-yolo setting. Anything no action accounts for refuses the whole "
-                    "request.",
+     "description": "Start or resume a pane (Claude, Codex, Grok, Qwen OMP), wait or message. "
+                    "The request is the consent. Panes follow coding-yolo. Explicit subagents "
+                    "(Claude, Codex, Grok) use tb-agent --new in tmux, bypass approvals and "
+                    "accept workspace trust. Use only in trusted directories.",
      "inputSchema": {"type": "object", "properties": {"request": _AGENTS_REQUEST},
                      "required": ["request"], "additionalProperties": False}},
 ]

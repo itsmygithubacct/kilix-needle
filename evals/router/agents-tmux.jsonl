@@ -1,0 +1,36 @@
+{"request": "start a Claude subagent named lint in ~/project to review the patch", "job": "agents"}
+{"request": "launch a codex subagent named docs in /work/docs", "job": "agents"}
+{"request": "spawn a Grok subagent here", "job": "agents"}
+{"request": "run a Claude subagent named tests here to check the build", "job": "agents"}
+{"request": "start a Codex subagent in /work/repo to review the latest change", "job": "agents"}
+{"request": "launch a grok subagent in the kilix repo", "job": "agents"}
+{"request": "open a Claude subagent in ~/work", "job": "agents"}
+{"request": "spawn a codex subagent named scan", "job": "agents"}
+{"request": "launch a Grok subagent named audit to check for regressions", "job": "agents"}
+{"request": "start a new Claude subagent here with model claude-opus-5-5 and medium effort", "job": "agents"}
+{"request": "start a Codex subagent here with high effort", "job": "agents"}
+{"request": "run a grok subagent named check with medium effort to read the tests", "job": "agents"}
+{"request": "launch a tmux agent named docs using Claude in ~/work", "job": "agents"}
+{"request": "start a tmux subagent named lint using Codex here", "job": "agents"}
+{"request": "run a tmux agent named verify using Grok in /work/project to inspect the change", "job": "agents"}
+{"request": "start Claude in tmux session review in ~/project", "job": "agents"}
+{"request": "launch Codex in a tmux session named docs here", "job": "agents"}
+{"request": "run Grok in tmux session lint to review my diff", "job": "agents"}
+{"request": "open Claude in a tmux session called triage in /tmp/demo", "job": "agents"}
+{"request": "start codex in tmux session audit with medium effort", "job": "agents"}
+{"request": "spawn grok in a new tmux session named smoke here to check the build", "job": "agents"}
+{"request": "start a Claude agent named docs with tb-agent", "job": "agents"}
+{"request": "launch a Codex agent named review with tb-agent in /work", "job": "agents"}
+{"request": "start a grok agent named triage via tb-agent here", "job": "agents"}
+{"request": "use tb-agent to launch Claude in session research in ~/work", "job": "agents"}
+{"request": "use tb-agent to start Codex in session qa here to review the patch", "job": "agents"}
+{"request": "use tb-agent to run Grok in session notes", "job": "agents"}
+{"request": "tb-agent review claude", "job": "agents"}
+{"request": "tb-agent tests codex", "job": "agents"}
+{"request": "tb-agent check grok", "job": "agents"}
+{"request": "tb-agent lint claude -C ~/project", "job": "agents"}
+{"request": "tb-agent docs codex -C /work/docs", "job": "agents"}
+{"request": "tb-agent patch grok -C ~/work --prompt Review the changes", "job": "agents"}
+{"request": "tb-agent audit codex --prompt Check the tests", "job": "agents"}
+{"request": "tb-agent review claude --prompt Explain the last commit", "job": "agents"}
+{"request": "tb-agent plan grok -C /work", "job": "agents"}

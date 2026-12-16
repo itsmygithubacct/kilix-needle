@@ -1,13 +1,13 @@
 {
- "rows": 5376,
- "accuracy": 0.9652157738095238,
- "macro_recall": 0.9641708870532069,
+ "rows": 5412,
+ "accuracy": 0.9647080561714708,
+ "macro_recall": 0.963295256457231,
  "recall": {
   "panes": 0.989240506329114,
-  "apps": 0.9538834951456311,
-  "agents": 0.9885844748858448,
+  "apps": 0.9550970873786407,
+  "agents": 0.9810126582278481,
   "files": 0.9853372434017595,
-  "system": 0.9448441247002398,
+  "system": 0.9424460431654677,
   "logs": 0.9772727272727273,
   "tmux": 0.9684684684684685,
   "pty": 0.9724770642201835,
@@ -16,38 +16,38 @@
  },
  "target": 0.985,
  "threshold": 0.57,
- "coverage": 0.9371279761904762,
- "accepted_accuracy": 0.9857086145295753,
+ "coverage": 0.9381005173688101,
+ "accepted_accuracy": 0.9850305298404569,
  "selective": [
   {
    "coverage": 1.0,
-   "accuracy": 0.9652157738095238,
-   "threshold": 0.2146849950456344
+   "accuracy": 0.9647080561714708,
+   "threshold": 0.21986009329926195
   },
   {
    "coverage": 0.98,
-   "accuracy": 0.9738041002277904,
-   "threshold": 0.4254565483918312
+   "accuracy": 0.9732277526395173,
+   "threshold": 0.42917358974467584
   },
   {
    "coverage": 0.95,
-   "accuracy": 0.982181319757196,
-   "threshold": 0.5323065083083779
+   "accuracy": 0.982104648900992,
+   "threshold": 0.5327041870246099
   },
   {
    "coverage": 0.9,
-   "accuracy": 0.9900785448532451,
-   "threshold": 0.6600925996400911
+   "accuracy": 0.9895298706631082,
+   "threshold": 0.663159740339369
   },
   {
    "coverage": 0.85,
-   "accuracy": 0.9936542669584245,
-   "threshold": 0.7425196147856172
+   "accuracy": 0.9928260869565217,
+   "threshold": 0.7446570821093526
   },
   {
    "coverage": 0.8,
-   "accuracy": 0.9958149267612183,
-   "threshold": 0.8055793334705215
+   "accuracy": 0.9956120092378753,
+   "threshold": 0.8079547955581093
   }
  ],
  "errors": [
@@ -105,7 +105,21 @@
    "request": "how do I start a new tmux session?",
    "job": "none",
    "predicted": "tmux",
-   "p": 0.949
+   "p": 0.943
+  },
+  {
+   "file": "evals/router/agents-tmux.jsonl",
+   "request": "open Claude in a tmux session called triage in /tmp/demo",
+   "job": "agents",
+   "predicted": "tmux",
+   "p": 0.943
+  },
+  {
+   "file": "evals/router/agents-tmux.jsonl",
+   "request": "run Grok in tmux session lint to review my diff",
+   "job": "agents",
+   "predicted": "tmux",
+   "p": 0.929
   },
   {
    "file": "evals/router/spent-heldout-v1.jsonl",
@@ -119,7 +133,7 @@
    "request": "set the mouse speed to fast in system settings",
    "job": "none",
    "predicted": "apps",
-   "p": 0.906
+   "p": 0.907
   },
   {
    "file": "evals/router/window-words.jsonl",
@@ -133,7 +147,7 @@
    "request": "open YouTube and play lo-fi beats",
    "job": "none",
    "predicted": "apps",
-   "p": 0.903
+   "p": 0.902
   },
   {
    "file": "evals/router/none.jsonl",
@@ -150,32 +164,25 @@
    "p": 0.856
   },
   {
-   "file": "evals/router/spent-heldout-v1.jsonl",
-   "request": "launch a coding agent in ~/projects/dotfiles",
-   "job": "agents",
-   "predicted": "files",
-   "p": 0.842
-  },
-  {
    "file": "evals/router/apps-launch.jsonl",
    "request": "pull up the session log",
    "job": "apps",
    "predicted": "logs",
-   "p": 0.831
+   "p": 0.838
   },
   {
    "file": "evals/router/none.jsonl",
    "request": "which is faster, quicksort or mergesort, on average?",
    "job": "none",
    "predicted": "system",
-   "p": 0.817
+   "p": 0.82
   },
   {
    "file": "evals/router/none-about-tools.jsonl",
    "request": "bring every installed package up to date",
    "job": "none",
    "predicted": "system",
-   "p": 0.812
+   "p": 0.813
   },
   {
    "file": "evals/router/pty.jsonl",
@@ -196,7 +203,7 @@
    "request": "put this window back where it was before the split",
    "job": "none",
    "predicted": "panes",
-   "p": 0.798
+   "p": 0.799
   },
   {
    "file": "evals/router/apps-controls.jsonl",
@@ -206,11 +213,32 @@
    "p": 0.784
   },
   {
+   "file": "evals/router/tmux.jsonl",
+   "request": "Open a new tmux session named grok-run in /home/pleb/gpu_terminal/kilix, I'll start the agent in it myself.",
+   "job": "tmux",
+   "predicted": "agents",
+   "p": 0.776
+  },
+  {
+   "file": "evals/router/none.jsonl",
+   "request": "zip up the research folder",
+   "job": "none",
+   "predicted": "files",
+   "p": 0.767
+  },
+  {
    "file": "evals/router/apps-controls.jsonl",
    "request": "what song is this",
    "job": "apps",
    "predicted": "none",
-   "p": 0.763
+   "p": 0.765
+  },
+  {
+   "file": "evals/router/window-words.jsonl",
+   "request": "close the other windows in this tab",
+   "job": "none",
+   "predicted": "panes",
+   "p": 0.762
   },
   {
    "file": "evals/router/none.jsonl",
@@ -220,60 +248,53 @@
    "p": 0.761
   },
   {
-   "file": "evals/router/window-words.jsonl",
-   "request": "close the other windows in this tab",
-   "job": "none",
-   "predicted": "panes",
-   "p": 0.761
-  },
-  {
    "file": "evals/router/confusables.jsonl",
    "request": "which pane has focus right now",
    "job": "none",
    "predicted": "panes",
-   "p": 0.759
+   "p": 0.76
   },
   {
    "file": "evals/router/apps-controls.jsonl",
    "request": "how long does dictation run before stopping",
    "job": "apps",
    "predicted": "none",
-   "p": 0.757
-  },
-  {
-   "file": "evals/router/spent-heldout-v1.jsonl",
-   "request": "list the commands the claude session ran in the infra repo",
-   "job": "logs",
-   "predicted": "agents",
-   "p": 0.757
+   "p": 0.76
   },
   {
    "file": "evals/router/spent-voice-v1.jsonl",
    "request": "List my Teamux sessions.",
    "job": "tmux",
    "predicted": "pty",
-   "p": 0.754
+   "p": 0.76
+  },
+  {
+   "file": "evals/router/spent-heldout-v1.jsonl",
+   "request": "list the commands the claude session ran in the infra repo",
+   "job": "logs",
+   "predicted": "agents",
+   "p": 0.751
+  },
+  {
+   "file": "evals/router/spent-heldout-v1.jsonl",
+   "request": "launch a coding agent in ~/projects/dotfiles",
+   "job": "agents",
+   "predicted": "files",
+   "p": 0.747
   },
   {
    "file": "evals/router/none-about-tools.jsonl",
    "request": "how would I open a split window inside vim",
    "job": "none",
    "predicted": "panes",
-   "p": 0.738
-  },
-  {
-   "file": "evals/router/none.jsonl",
-   "request": "zip up the research folder",
-   "job": "none",
-   "predicted": "files",
-   "p": 0.736
+   "p": 0.74
   },
   {
    "file": "evals/router/none.jsonl",
    "request": "terminate the chrome process eating my memory",
    "job": "none",
    "predicted": "system",
-   "p": 0.734
+   "p": 0.735
   },
   {
    "file": "evals/router/none.jsonl",
@@ -283,11 +304,25 @@
    "p": 0.73
   },
   {
+   "file": "evals/router/tmux.jsonl",
+   "request": "close session review",
+   "job": "tmux",
+   "predicted": "pty",
+   "p": 0.723
+  },
+  {
+   "file": "evals/router/confusables.jsonl",
+   "request": "type 'stop and summarize' into the claude pane",
+   "job": "panes",
+   "predicted": "logs",
+   "p": 0.718
+  },
+  {
    "file": "evals/router/spent-heldout-v1.jsonl",
    "request": "run the system monitor in a new tab",
    "job": "apps",
    "predicted": "panes",
-   "p": 0.716
+   "p": 0.713
   },
   {
    "file": "evals/router/system.jsonl",
@@ -297,88 +332,81 @@
    "p": 0.711
   },
   {
-   "file": "evals/router/confusables.jsonl",
-   "request": "type 'stop and summarize' into the claude pane",
-   "job": "panes",
-   "predicted": "logs",
-   "p": 0.704
+   "file": "evals/router/agents-tmux.jsonl",
+   "request": "spawn grok in a new tmux session named smoke here to check the build",
+   "job": "agents",
+   "predicted": "tmux",
+   "p": 0.709
   },
   {
    "file": "evals/router/desktop.jsonl",
    "request": "hit Tab three times, then type john",
    "job": "desktop",
    "predicted": "panes",
-   "p": 0.697
-  },
-  {
-   "file": "evals/router/none.jsonl",
-   "request": "enable ssh at boot",
-   "job": "none",
-   "predicted": "system",
-   "p": 0.697
+   "p": 0.701
   },
   {
    "file": "evals/router/none.jsonl",
    "request": "Please install the missing package and re-run the failing build.",
    "job": "none",
    "predicted": "system",
-   "p": 0.697
+   "p": 0.699
   },
   {
-   "file": "evals/apps/heldout-v2.jsonl",
-   "request": "launch the session center and the tmux manager",
-   "job": "apps",
-   "predicted": "tmux",
-   "p": 0.693
+   "file": "evals/router/none.jsonl",
+   "request": "enable ssh at boot",
+   "job": "none",
+   "predicted": "system",
+   "p": 0.698
   },
   {
    "file": "evals/router/files.jsonl",
    "request": "what does Dockerfile look like at the top? here",
    "job": "files",
    "predicted": "none",
-   "p": 0.689
+   "p": 0.695
   },
   {
-   "file": "evals/router/tmux.jsonl",
-   "request": "close session review",
-   "job": "tmux",
-   "predicted": "pty",
-   "p": 0.683
-  },
-  {
-   "file": "evals/router/none-about-tools.jsonl",
-   "request": "what does the load average in top mean",
-   "job": "none",
-   "predicted": "system",
-   "p": 0.68
+   "file": "evals/apps/heldout-v2.jsonl",
+   "request": "launch the session center and the tmux manager",
+   "job": "apps",
+   "predicted": "tmux",
+   "p": 0.681
   },
   {
    "file": "evals/router/apps-controls.jsonl",
    "request": "how big is the text",
    "job": "apps",
    "predicted": "none",
-   "p": 0.678
+   "p": 0.681
+  },
+  {
+   "file": "evals/router/none-about-tools.jsonl",
+   "request": "what does the load average in top mean",
+   "job": "none",
+   "predicted": "system",
+   "p": 0.679
   },
   {
    "file": "evals/router/window-words.jsonl",
    "request": "focus the window below",
    "job": "panes",
    "predicted": "desktop",
-   "p": 0.674
+   "p": 0.673
   },
   {
    "file": "evals/router/spent-voice-v1.jsonl",
    "request": "FOCUS PAIN 3",
    "job": "panes",
    "predicted": "none",
-   "p": 0.669
+   "p": 0.67
   },
   {
    "file": "evals/router/window-words.jsonl",
    "request": "close every window in this tab except this one",
    "job": "none",
    "predicted": "panes",
-   "p": 0.665
+   "p": 0.666
   },
   {
    "file": "evals/router/window-words.jsonl",
@@ -406,42 +434,42 @@
    "request": "how much RAM does a typical laptop have these days",
    "job": "none",
    "predicted": "system",
-   "p": 0.642
-  },
-  {
-   "file": "evals/router/spent-heldout-v1.jsonl",
-   "request": "did the claude session in the api repo touch the config file",
-   "job": "logs",
-   "predicted": "agents",
-   "p": 0.637
+   "p": 0.646
   },
   {
    "file": "evals/router/system.jsonl",
    "request": "what's the capacity situation on /data",
    "job": "system",
    "predicted": "none",
-   "p": 0.63
+   "p": 0.633
   },
   {
    "file": "evals/router/system.jsonl",
    "request": "am I about to run out of swap",
    "job": "system",
    "predicted": "none",
-   "p": 0.619
+   "p": 0.625
   },
   {
    "file": "evals/router/spent-heldout-v1.jsonl",
    "request": "why is my build failing? error: undefined reference to foo",
    "job": "none",
    "predicted": "system",
-   "p": 0.619
+   "p": 0.623
   },
   {
    "file": "evals/router/apps-controls.jsonl",
    "request": "how fast is the voice set to talk",
    "job": "apps",
    "predicted": "none",
-   "p": 0.605
+   "p": 0.606
+  },
+  {
+   "file": "evals/router/pty.jsonl",
+   "request": "what's the id of the session in pane 12?",
+   "job": "pty",
+   "predicted": "logs",
+   "p": 0.603
   },
   {
    "file": "evals/router/none.jsonl",
@@ -451,25 +479,32 @@
    "p": 0.603
   },
   {
-   "file": "evals/router/apps-controls.jsonl",
-   "request": "turn it down a notch",
-   "job": "apps",
-   "predicted": "none",
-   "p": 0.601
-  },
-  {
    "file": "evals/router/spent-heldout-v1.jsonl",
    "request": "how do I split a pane in vim",
    "job": "none",
    "predicted": "panes",
-   "p": 0.6
+   "p": 0.599
+  },
+  {
+   "file": "evals/router/tmux.jsonl",
+   "request": "kill the session build",
+   "job": "tmux",
+   "predicted": "pty",
+   "p": 0.598
+  },
+  {
+   "file": "evals/router/apps-controls.jsonl",
+   "request": "turn it down a notch",
+   "job": "apps",
+   "predicted": "none",
+   "p": 0.598
   },
   {
    "file": "evals/router/system.jsonl",
    "request": "recent journal warnings for the user session",
    "job": "system",
    "predicted": "pty",
-   "p": 0.599
+   "p": 0.597
   },
   {
    "file": "evals/router/none.jsonl",
@@ -479,11 +514,11 @@
    "p": 0.597
   },
   {
-   "file": "evals/router/pty.jsonl",
-   "request": "what's the id of the session in pane 12?",
-   "job": "pty",
-   "predicted": "logs",
-   "p": 0.595
+   "file": "evals/router/spent-heldout-v1.jsonl",
+   "request": "did the claude session in the api repo touch the config file",
+   "job": "logs",
+   "predicted": "agents",
+   "p": 0.593
   },
   {
    "file": "evals/router/none.jsonl",
@@ -493,32 +528,18 @@
    "p": 0.592
   },
   {
-   "file": "evals/router/tmux.jsonl",
-   "request": "kill the session build",
-   "job": "tmux",
-   "predicted": "pty",
-   "p": 0.59
-  },
-  {
-   "file": "evals/router/tmux.jsonl",
-   "request": "Open a new tmux session named grok-run in /home/pleb/gpu_terminal/kilix, I'll start the agent in it myself.",
-   "job": "tmux",
-   "predicted": "agents",
-   "p": 0.586
-  },
-  {
    "file": "evals/system/heldout-v1.jsonl",
    "request": "who ships the htop command",
    "job": "system",
    "predicted": "none",
-   "p": 0.585
+   "p": 0.584
   },
   {
    "file": "evals/system/heldout-v1.jsonl",
    "request": "is cups ok",
    "job": "system",
    "predicted": "none",
-   "p": 0.58
+   "p": 0.579
   },
   {
    "file": "evals/router/apps-launch.jsonl",
@@ -532,49 +553,42 @@
    "request": "why is the sky blue?",
    "job": "none",
    "predicted": "system",
-   "p": 0.574
-  },
-  {
-   "file": "evals/router/system.jsonl",
-   "request": "what's the busiest process",
-   "job": "system",
-   "predicted": "none",
-   "p": 0.573
+   "p": 0.575
   },
   {
    "file": "evals/router/none.jsonl",
    "request": "systemctl disable bluetooth",
    "job": "none",
    "predicted": "system",
-   "p": 0.573
+   "p": 0.575
+  },
+  {
+   "file": "evals/router/system.jsonl",
+   "request": "what's the busiest process",
+   "job": "system",
+   "predicted": "none",
+   "p": 0.574
   },
   {
    "file": "evals/router/system.jsonl",
    "request": "what is the uptime load",
    "job": "system",
    "predicted": "none",
-   "p": 0.571
+   "p": 0.573
   },
   {
    "file": "evals/router/apps-controls.jsonl",
    "request": "which audio inputs do I have",
    "job": "apps",
    "predicted": "system",
-   "p": 0.57
+   "p": 0.571
   },
   {
    "file": "evals/router/apps-controls.jsonl",
    "request": "shut up for a second",
    "job": "apps",
    "predicted": "none",
-   "p": 0.568
-  },
-  {
-   "file": "evals/router/spent-heldout-v1.jsonl",
-   "request": "open help and search for tmux",
-   "job": "apps",
-   "predicted": "tmux",
-   "p": 0.563
+   "p": 0.565
   },
   {
    "file": "evals/router/none.jsonl",
@@ -588,27 +602,27 @@
    "request": "terminate whichever pane comes after mine in the cycle - kill it",
    "job": "panes",
    "predicted": "none",
-   "p": 0.556
+   "p": 0.56
   },
   {
-   "file": "evals/apps/heldout-v4.jsonl",
-   "request": "Pull up the system overview so I can check CPU and storage.",
-   "job": "apps",
-   "predicted": "system",
-   "p": 0.556
+   "file": "evals/router/confusables.jsonl",
+   "request": "how do I split a pane in kilix",
+   "job": "none",
+   "predicted": "panes",
+   "p": 0.557
   },
   {
    "file": "evals/router/window-words.jsonl",
    "request": "type ls -la into the window on the left",
    "job": "panes",
    "predicted": "desktop",
-   "p": 0.556
+   "p": 0.554
   },
   {
-   "file": "evals/router/spent-heldout-v1.jsonl",
-   "request": "is the kilix pane-session service running",
-   "job": "system",
-   "predicted": "pty",
+   "file": "evals/apps/heldout-v4.jsonl",
+   "request": "Pull up the system overview so I can check CPU and storage.",
+   "job": "apps",
+   "predicted": "system",
    "p": 0.553
   },
   {
@@ -619,10 +633,24 @@
    "p": 0.552
   },
   {
+   "file": "evals/router/pty.jsonl",
+   "request": "get the session for pane 15",
+   "job": "pty",
+   "predicted": "logs",
+   "p": 0.549
+  },
+  {
    "file": "evals/router/none.jsonl",
    "request": "i need a vacation",
    "job": "none",
    "predicted": "apps",
+   "p": 0.549
+  },
+  {
+   "file": "evals/router/system.jsonl",
+   "request": "has the nginx unit crashed",
+   "job": "system",
+   "predicted": "none",
    "p": 0.546
   },
   {
@@ -630,20 +658,13 @@
    "request": "go back to the original zoom",
    "job": "apps",
    "predicted": "panes",
-   "p": 0.544
+   "p": 0.545
   },
   {
-   "file": "evals/router/system.jsonl",
-   "request": "has the nginx unit crashed",
+   "file": "evals/router/spent-heldout-v1.jsonl",
+   "request": "is the kilix pane-session service running",
    "job": "system",
-   "predicted": "none",
-   "p": 0.543
-  },
-  {
-   "file": "evals/router/pty.jsonl",
-   "request": "get the session for pane 15",
-   "job": "pty",
-   "predicted": "logs",
+   "predicted": "pty",
    "p": 0.543
   },
   {
@@ -651,35 +672,28 @@
    "request": "Get rid of the windows indicator at the top.",
    "job": "apps",
    "predicted": "desktop",
-   "p": 0.542
-  },
-  {
-   "file": "evals/router/none.jsonl",
-   "request": "reboot the machine",
-   "job": "none",
-   "predicted": "system",
    "p": 0.541
-  },
-  {
-   "file": "evals/agents/test.jsonl",
-   "request": "Could you launch grok build here, split below me?",
-   "job": "agents",
-   "predicted": "panes",
-   "p": 0.538
-  },
-  {
-   "file": "evals/router/spent-heldout-v1.jsonl",
-   "request": "close pane 7's session for good",
-   "job": "pty",
-   "predicted": "logs",
-   "p": 0.538
   },
   {
    "file": "evals/router/pty.jsonl",
    "request": "give me the session id for pane 9",
    "job": "pty",
    "predicted": "logs",
-   "p": 0.534
+   "p": 0.54
+  },
+  {
+   "file": "evals/router/none.jsonl",
+   "request": "reboot the machine",
+   "job": "none",
+   "predicted": "system",
+   "p": 0.54
+  },
+  {
+   "file": "evals/apps/test.jsonl",
+   "request": "I don't need the cpu number on my panes anymore, switch it off",
+   "job": "apps",
+   "predicted": "panes",
+   "p": 0.533
   },
   {
    "file": "evals/router/system.jsonl",
@@ -689,74 +703,81 @@
    "p": 0.532
   },
   {
-   "file": "evals/router/confusables.jsonl",
-   "request": "how do I split a pane in kilix",
-   "job": "none",
-   "predicted": "panes",
-   "p": 0.532
-  },
-  {
-   "file": "evals/apps/test.jsonl",
-   "request": "I don't need the cpu number on my panes anymore, switch it off",
-   "job": "apps",
-   "predicted": "panes",
-   "p": 0.531
-  },
-  {
    "file": "evals/router/spent-voice-v1.jsonl",
    "request": "Minimize the text editor.",
    "job": "desktop",
    "predicted": "apps",
-   "p": 0.531
+   "p": 0.532
   },
   {
    "file": "evals/apps/heldout-v4.jsonl",
    "request": "Show the split-left control on panes.",
    "job": "apps",
    "predicted": "panes",
-   "p": 0.529
+   "p": 0.531
+  },
+  {
+   "file": "evals/router/spent-heldout-v1.jsonl",
+   "request": "close pane 7's session for good",
+   "job": "pty",
+   "predicted": "logs",
+   "p": 0.528
   },
   {
    "file": "evals/test.jsonl",
    "request": "give me another terminal beside this one",
    "job": "panes",
    "predicted": "none",
-   "p": 0.521
+   "p": 0.526
   },
   {
-   "file": "evals/router/tmux.jsonl",
-   "request": "please close session monitoring",
-   "job": "tmux",
-   "predicted": "pty",
-   "p": 0.521
-  },
-  {
-   "file": "evals/heldout-v8.jsonl",
-   "request": "copy the selected text",
-   "job": "none",
-   "predicted": "apps",
-   "p": 0.52
+   "file": "evals/router/spent-heldout-v1.jsonl",
+   "request": "ask the claude session in pane 22 what it is blocked on",
+   "job": "agents",
+   "predicted": "logs",
+   "p": 0.523
   },
   {
    "file": "evals/router/tmux.jsonl",
    "request": "show 15 lines from pane %7",
    "job": "tmux",
    "predicted": "pty",
-   "p": 0.516
+   "p": 0.522
+  },
+  {
+   "file": "evals/heldout-v8.jsonl",
+   "request": "copy the selected text",
+   "job": "none",
+   "predicted": "apps",
+   "p": 0.519
   },
   {
    "file": "evals/router/none.jsonl",
    "request": "enable the firewall and open port 443",
    "job": "none",
    "predicted": "apps",
-   "p": 0.516
+   "p": 0.517
   },
   {
    "file": "evals/router/none.jsonl",
    "request": "set my wallpaper to something calming",
    "job": "none",
    "predicted": "apps",
+   "p": 0.513
+  },
+  {
+   "file": "evals/router/tmux.jsonl",
+   "request": "please close session monitoring",
+   "job": "tmux",
+   "predicted": "pty",
    "p": 0.512
+  },
+  {
+   "file": "evals/apps/heldout-v2.jsonl",
+   "request": "open the transcripts list and then the session log",
+   "job": "apps",
+   "predicted": "logs",
+   "p": 0.509
   },
   {
    "file": "evals/router/none.jsonl",
@@ -770,14 +791,7 @@
    "request": "I need a clean slate for this bug, open a fresh tab for me",
    "job": "panes",
    "predicted": "none",
-   "p": 0.506
-  },
-  {
-   "file": "evals/apps/heldout-v2.jsonl",
-   "request": "open the transcripts list and then the session log",
-   "job": "apps",
-   "predicted": "logs",
-   "p": 0.505
+   "p": 0.503
   },
   {
    "file": "evals/router/system.jsonl",
@@ -787,17 +801,17 @@
    "p": 0.501
   },
   {
-   "file": "evals/router/apps-launch.jsonl",
-   "request": "deal me a hand of solitaire",
-   "job": "apps",
+   "file": "evals/router/pty.jsonl",
+   "request": "Kill the stuck session 1b9e5c37d4a08f62; the process inside has been frozen for an hour and is mine.",
+   "job": "pty",
    "predicted": "none",
    "p": 0.499
   },
   {
-   "file": "evals/router/system.jsonl",
-   "request": "why is this machine crawling",
-   "job": "system",
-   "predicted": "none",
+   "file": "evals/router/desktop.jsonl",
+   "request": "focus the PDF viewer",
+   "job": "desktop",
+   "predicted": "apps",
    "p": 0.498
   },
   {
@@ -808,6 +822,13 @@
    "p": 0.498
   },
   {
+   "file": "evals/router/apps-launch.jsonl",
+   "request": "deal me a hand of solitaire",
+   "job": "apps",
+   "predicted": "none",
+   "p": 0.498
+  },
+  {
    "file": "evals/router/apps-controls.jsonl",
    "request": "what's the speaking speed right now",
    "job": "apps",
@@ -815,39 +836,18 @@
    "p": 0.498
   },
   {
-   "file": "evals/router/desktop.jsonl",
-   "request": "focus the PDF viewer",
-   "job": "desktop",
-   "predicted": "apps",
-   "p": 0.497
-  },
-  {
-   "file": "evals/router/pty.jsonl",
-   "request": "Kill the stuck session 1b9e5c37d4a08f62; the process inside has been frozen for an hour and is mine.",
-   "job": "pty",
-   "predicted": "none",
-   "p": 0.495
-  },
-  {
-   "file": "evals/router/spent-heldout-v1.jsonl",
-   "request": "ask the claude session in pane 22 what it is blocked on",
-   "job": "agents",
-   "predicted": "logs",
-   "p": 0.495
-  },
-  {
    "file": "evals/router/system.jsonl",
-   "request": "do I have gcc?",
+   "request": "why is this machine crawling",
    "job": "system",
    "predicted": "none",
-   "p": 0.489
+   "p": 0.497
   },
   {
    "file": "evals/router/spent-heldout-v1.jsonl",
    "request": "shut down the computer",
    "job": "none",
    "predicted": "apps",
-   "p": 0.489
+   "p": 0.49
   },
   {
    "file": "evals/apps/heldout-v1.jsonl",
@@ -858,16 +858,37 @@
   },
   {
    "file": "evals/router/system.jsonl",
+   "request": "do I have gcc?",
+   "job": "system",
+   "predicted": "none",
+   "p": 0.485
+  },
+  {
+   "file": "evals/router/system.jsonl",
    "request": "which deb ships /etc/ssh/ssh_config",
    "job": "system",
    "predicted": "files",
-   "p": 0.484
+   "p": 0.483
+  },
+  {
+   "file": "evals/router/spent-heldout-v1.jsonl",
+   "request": "open help and search for tmux",
+   "job": "apps",
+   "predicted": "tmux",
+   "p": 0.482
   },
   {
    "file": "evals/apps/heldout-v1.jsonl",
    "request": "fancy a round of joustix",
    "job": "apps",
    "predicted": "none",
+   "p": 0.479
+  },
+  {
+   "file": "evals/agents/test.jsonl",
+   "request": "Could you launch grok build here, split below me?",
+   "job": "agents",
+   "predicted": "panes",
    "p": 0.479
   },
   {
@@ -885,51 +906,44 @@
    "p": 0.476
   },
   {
-   "file": "evals/router/window-words.jsonl",
-   "request": "clear the window on the right",
-   "job": "none",
-   "predicted": "desktop",
-   "p": 0.474
-  },
-  {
    "file": "evals/router/confusables.jsonl",
    "request": "how's my battery? run upower in a pane",
    "job": "panes",
    "predicted": "none",
-   "p": 0.471
+   "p": 0.472
+  },
+  {
+   "file": "evals/router/window-words.jsonl",
+   "request": "clear the window on the right",
+   "job": "none",
+   "predicted": "desktop",
+   "p": 0.472
   },
   {
    "file": "evals/router/none.jsonl",
    "request": "change the keyboard layout to Dvorak",
    "job": "none",
    "predicted": "panes",
-   "p": 0.468
-  },
-  {
-   "file": "evals/router/files.jsonl",
-   "request": "serach for \"error\" in logs dir ./logs",
-   "job": "files",
-   "predicted": "system",
    "p": 0.467
-  },
-  {
-   "file": "evals/heldout-v7.jsonl",
-   "request": "open two new tabs",
-   "job": "panes",
-   "predicted": "none",
-   "p": 0.463
   },
   {
    "file": "evals/router/desktop.jsonl",
    "request": "what windows are open on my desktop",
    "job": "desktop",
    "predicted": "none",
-   "p": 0.463
+   "p": 0.465
   },
   {
    "file": "evals/router/none.jsonl",
    "request": "why is the sky blue",
    "job": "none",
+   "predicted": "system",
+   "p": 0.464
+  },
+  {
+   "file": "evals/router/files.jsonl",
+   "request": "serach for \"error\" in logs dir ./logs",
+   "job": "files",
    "predicted": "system",
    "p": 0.463
   },
@@ -938,6 +952,13 @@
    "request": "even out the windows in this tab",
    "job": "none",
    "predicted": "panes",
+   "p": 0.462
+  },
+  {
+   "file": "evals/heldout-v7.jsonl",
+   "request": "open two new tabs",
+   "job": "panes",
+   "predicted": "none",
    "p": 0.461
   },
   {
@@ -955,25 +976,39 @@
    "p": 0.457
   },
   {
-   "file": "evals/router/apps-controls.jsonl",
-   "request": "use a 15 point font",
-   "job": "apps",
-   "predicted": "none",
-   "p": 0.453
+   "file": "evals/router/none-about-tools.jsonl",
+   "request": "upgrade claude code to the newest version",
+   "job": "none",
+   "predicted": "agents",
+   "p": 0.456
   },
   {
-   "file": "evals/router/tmux.jsonl",
-   "request": "rename session logs to logs-archive",
-   "job": "tmux",
-   "predicted": "pty",
-   "p": 0.45
+   "file": "evals/router/spent-heldout-v1.jsonl",
+   "request": "which uses more memory right now, claude or codex",
+   "job": "system",
+   "predicted": "agents",
+   "p": 0.455
   },
   {
    "file": "evals/router/apps-controls.jsonl",
    "request": "set the read extent to scrollback",
    "job": "apps",
    "predicted": "none",
-   "p": 0.45
+   "p": 0.449
+  },
+  {
+   "file": "evals/router/agents-message-wait.jsonl",
+   "request": "wait for cc in plebian, timeout 300 seconds",
+   "job": "agents",
+   "predicted": "desktop",
+   "p": 0.448
+  },
+  {
+   "file": "evals/router/apps-controls.jsonl",
+   "request": "use a 15 point font",
+   "job": "apps",
+   "predicted": "none",
+   "p": 0.446
   },
   {
    "file": "evals/apps/heldout-v2.jsonl",
@@ -983,32 +1018,32 @@
    "p": 0.445
   },
   {
+   "file": "evals/router/tmux.jsonl",
+   "request": "rename session logs to logs-archive",
+   "job": "tmux",
+   "predicted": "pty",
+   "p": 0.444
+  },
+  {
    "file": "evals/apps/heldout-v3.jsonl",
    "request": "I've closed three panes by mistake today with that little X, remove the close button from the panes.",
    "job": "apps",
    "predicted": "panes",
-   "p": 0.444
-  },
-  {
-   "file": "evals/router/none-about-tools.jsonl",
-   "request": "upgrade claude code to the newest version",
-   "job": "none",
-   "predicted": "agents",
-   "p": 0.439
+   "p": 0.443
   },
   {
    "file": "evals/router/apps-controls.jsonl",
    "request": "say \"hello from Kilix\"",
    "job": "apps",
    "predicted": "desktop",
-   "p": 0.436
+   "p": 0.437
   },
   {
    "file": "evals/heldout-v5.jsonl",
    "request": "my window pane is cracked",
    "job": "none",
    "predicted": "desktop",
-   "p": 0.432
+   "p": 0.431
   },
   {
    "file": "evals/router/none.jsonl",
@@ -1022,14 +1057,14 @@
    "request": "Open an issue on GitHub titled 'router misses second clause'.",
    "job": "none",
    "predicted": "apps",
-   "p": 0.424
+   "p": 0.426
   },
   {
-   "file": "evals/router/apps-launch.jsonl",
-   "request": "chess time",
-   "job": "apps",
-   "predicted": "none",
-   "p": 0.424
+   "file": "evals/router/none.jsonl",
+   "request": "is it better to rebase or merge, philosophically speaking?",
+   "job": "none",
+   "predicted": "apps",
+   "p": 0.423
   },
   {
    "file": "evals/router/logs.jsonl",
@@ -1039,10 +1074,10 @@
    "p": 0.422
   },
   {
-   "file": "evals/router/none.jsonl",
-   "request": "is it better to rebase or merge, philosophically speaking?",
-   "job": "none",
-   "predicted": "apps",
+   "file": "evals/router/apps-launch.jsonl",
+   "request": "chess time",
+   "job": "apps",
+   "predicted": "none",
    "p": 0.422
   },
   {
@@ -1050,27 +1085,34 @@
    "request": "whats the state of apache2",
    "job": "system",
    "predicted": "none",
-   "p": 0.419
-  },
-  {
-   "file": "evals/router/apps-controls.jsonl",
-   "request": "pause it for a sec",
-   "job": "apps",
-   "predicted": "none",
-   "p": 0.416
+   "p": 0.421
   },
   {
    "file": "evals/router/desktop.jsonl",
    "request": "switch to the terminal emulator window, not a kilix pane, the xterm one",
    "job": "desktop",
    "predicted": "panes",
-   "p": 0.415
+   "p": 0.42
   },
   {
    "file": "evals/router/none.jsonl",
    "request": "implement a binary search in Rust",
    "job": "none",
    "predicted": "files",
+   "p": 0.415
+  },
+  {
+   "file": "evals/router/none.jsonl",
+   "request": "Summarize the plot of The Hobbit in one paragraph.",
+   "job": "none",
+   "predicted": "logs",
+   "p": 0.413
+  },
+  {
+   "file": "evals/router/apps-controls.jsonl",
+   "request": "pause it for a sec",
+   "job": "apps",
+   "predicted": "none",
    "p": 0.413
   },
   {
@@ -1078,28 +1120,21 @@
    "request": "purchase the annual subscription",
    "job": "none",
    "predicted": "apps",
-   "p": 0.41
+   "p": 0.409
   },
   {
    "file": "evals/files/heldout-v1.jsonl",
    "request": "rank my documents from largest to smallest",
    "job": "files",
    "predicted": "none",
-   "p": 0.405
+   "p": 0.406
   },
   {
    "file": "evals/router/system.jsonl",
    "request": "Check whether available RAM is under 1 GB before I start the next training shard.",
    "job": "system",
    "predicted": "apps",
-   "p": 0.403
-  },
-  {
-   "file": "evals/router/none.jsonl",
-   "request": "Summarize the plot of The Hobbit in one paragraph.",
-   "job": "none",
-   "predicted": "logs",
-   "p": 0.4
+   "p": 0.401
   },
   {
    "file": "evals/system/heldout-v1.jsonl",
@@ -1109,32 +1144,25 @@
    "p": 0.398
   },
   {
-   "file": "evals/router/agents-message-wait.jsonl",
-   "request": "message grok: rebase first",
-   "job": "agents",
-   "predicted": "none",
-   "p": 0.391
-  },
-  {
    "file": "evals/router/system.jsonl",
    "request": "Collect the top 10 CPU consumers so I can attach them to the incident note.",
    "job": "system",
    "predicted": "apps",
-   "p": 0.388
+   "p": 0.389
   },
   {
-   "file": "evals/router/none.jsonl",
-   "request": "sign me out of my user session",
-   "job": "none",
-   "predicted": "pty",
-   "p": 0.386
+   "file": "evals/router/agents-message-wait.jsonl",
+   "request": "tell cc to add type hints to the module it just wrote",
+   "job": "agents",
+   "predicted": "none",
+   "p": 0.389
   },
   {
    "file": "evals/router/confusables.jsonl",
    "request": "start apache2",
    "job": "none",
    "predicted": "system",
-   "p": 0.384
+   "p": 0.388
   },
   {
    "file": "evals/heldout-v14.jsonl",
@@ -1144,25 +1172,32 @@
    "p": 0.381
   },
   {
+   "file": "evals/router/none.jsonl",
+   "request": "sign me out of my user session",
+   "job": "none",
+   "predicted": "pty",
+   "p": 0.381
+  },
+  {
    "file": "evals/router/logs.jsonl",
    "request": "what were the tool errors in that rollout file?",
    "job": "logs",
    "predicted": "none",
-   "p": 0.377
+   "p": 0.379
   },
   {
    "file": "evals/heldout-v14.jsonl",
    "request": "gimme one more split, direction doesn't matter",
    "job": "panes",
    "predicted": "apps",
-   "p": 0.375
+   "p": 0.374
   },
   {
-   "file": "evals/router/agents-message-wait.jsonl",
-   "request": "tell cc to add type hints to the module it just wrote",
+   "file": "evals/agents/test.jsonl",
+   "request": "open omp in this directory",
    "job": "agents",
-   "predicted": "none",
-   "p": 0.375
+   "predicted": "files",
+   "p": 0.374
   },
   {
    "file": "evals/router/none.jsonl",
@@ -1179,32 +1214,25 @@
    "p": 0.371
   },
   {
-   "file": "evals/apps/heldout-v1.jsonl",
-   "request": "my codex session died, open the thing that recovers agent sessions",
-   "job": "apps",
-   "predicted": "logs",
-   "p": 0.368
-  },
-  {
    "file": "evals/files/dev.jsonl",
    "request": "find \"delete everything; then exit\" in here",
    "job": "files",
    "predicted": "desktop",
-   "p": 0.356
-  },
-  {
-   "file": "evals/router/spent-heldout-v1.jsonl",
-   "request": "could you split left and start a shell in ~/projects/api",
-   "job": "none",
-   "predicted": "panes",
-   "p": 0.356
+   "p": 0.36
   },
   {
    "file": "evals/router/desktop.jsonl",
    "request": "send the window with title 'Downloads' to the back",
    "job": "desktop",
    "predicted": "panes",
-   "p": 0.355
+   "p": 0.354
+  },
+  {
+   "file": "evals/apps/heldout-v1.jsonl",
+   "request": "my codex session died, open the thing that recovers agent sessions",
+   "job": "apps",
+   "predicted": "logs",
+   "p": 0.35
   },
   {
    "file": "evals/router/apps-launch.jsonl",
@@ -1214,32 +1242,39 @@
    "p": 0.346
   },
   {
-   "file": "evals/apps/heldout-v2.jsonl",
-   "request": "my codex session died, open the thing that recovers coding-agent sessions",
-   "job": "apps",
-   "predicted": "logs",
-   "p": 0.332
-  },
-  {
-   "file": "evals/heldout-v14.jsonl",
-   "request": "right here where I am, launch bundle exec rspec",
-   "job": "panes",
-   "predicted": "apps",
-   "p": 0.331
+   "file": "evals/router/spent-heldout-v1.jsonl",
+   "request": "could you split left and start a shell in ~/projects/api",
+   "job": "none",
+   "predicted": "panes",
+   "p": 0.345
   },
   {
    "file": "evals/router/none.jsonl",
    "request": "make a new directory called experiments",
    "job": "none",
    "predicted": "files",
-   "p": 0.331
+   "p": 0.334
+  },
+  {
+   "file": "evals/heldout-v14.jsonl",
+   "request": "right here where I am, launch bundle exec rspec",
+   "job": "panes",
+   "predicted": "apps",
+   "p": 0.33
   },
   {
    "file": "evals/router/none.jsonl",
    "request": "rm -rf the build directory",
    "job": "none",
    "predicted": "files",
-   "p": 0.327
+   "p": 0.328
+  },
+  {
+   "file": "evals/router/desktop.jsonl",
+   "request": "give it a 1.5 second pause",
+   "job": "desktop",
+   "predicted": "apps",
+   "p": 0.325
   },
   {
    "file": "evals/apps/heldout-v3.jsonl",
@@ -1249,18 +1284,11 @@
    "p": 0.323
   },
   {
-   "file": "evals/router/desktop.jsonl",
-   "request": "give it a 1.5 second pause",
-   "job": "desktop",
-   "predicted": "apps",
-   "p": 0.322
-  },
-  {
    "file": "evals/system/heldout-v1.jsonl",
    "request": "show recent logs",
    "job": "system",
    "predicted": "files",
-   "p": 0.318
+   "p": 0.32
   },
   {
    "file": "evals/router/system.jsonl",
@@ -1274,7 +1302,7 @@
    "request": "something is spinning a core at 100%, which one is it",
    "job": "system",
    "predicted": "none",
-   "p": 0.313
+   "p": 0.311
   },
   {
    "file": "evals/router/apps-controls.jsonl",
@@ -1288,42 +1316,42 @@
    "request": "pause the tunes for now",
    "job": "apps",
    "predicted": "none",
-   "p": 0.305
+   "p": 0.309
   },
   {
    "file": "evals/heldout-v14.jsonl",
    "request": "add 8 cells of width to where I'm working",
    "job": "panes",
    "predicted": "none",
-   "p": 0.304
-  },
-  {
-   "file": "evals/router/none-about-tools.jsonl",
-   "request": "Agent task: install the tmux package before running the setup script.",
-   "job": "none",
-   "predicted": "system",
-   "p": 0.299
+   "p": 0.301
   },
   {
    "file": "evals/test.jsonl",
    "request": "stack everything",
    "job": "panes",
    "predicted": "none",
-   "p": 0.295
+   "p": 0.293
   },
   {
    "file": "evals/router/none.jsonl",
    "request": "Rotate the log files and truncate the big one.",
    "job": "none",
    "predicted": "apps",
-   "p": 0.292
+   "p": 0.29
   },
   {
    "file": "evals/router/spent-heldout-v1.jsonl",
    "request": "check the docs folder for the word deprecated",
    "job": "files",
    "predicted": "none",
-   "p": 0.292
+   "p": 0.289
+  },
+  {
+   "file": "evals/router/none-about-tools.jsonl",
+   "request": "Agent task: install the tmux package before running the setup script.",
+   "job": "none",
+   "predicted": "system",
+   "p": 0.276
   },
   {
    "file": "evals/router/none.jsonl",
@@ -1340,6 +1368,13 @@
    "p": 0.27
   },
   {
+   "file": "evals/router/spent-heldout-v1.jsonl",
+   "request": "search the help for how to resize panes",
+   "job": "apps",
+   "predicted": "none",
+   "p": 0.258
+  },
+  {
    "file": "evals/system/heldout-v1.jsonl",
    "request": "ps sorted by rss, top 15",
    "job": "system",
@@ -1347,18 +1382,11 @@
    "p": 0.256
   },
   {
-   "file": "evals/router/spent-heldout-v1.jsonl",
-   "request": "search the help for how to resize panes",
-   "job": "apps",
-   "predicted": "none",
-   "p": 0.253
-  },
-  {
    "file": "evals/router/logs.jsonl",
    "request": "show the source behind event evt-2f91",
    "job": "logs",
    "predicted": "apps",
-   "p": 0.219
+   "p": 0.22
   }
  ]
 }

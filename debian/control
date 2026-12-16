@@ -12,6 +12,7 @@ Rules-Requires-Root: no
 Package: kilix-needle
 Architecture: all
 Depends: python3, kilix-content, kilix-ml, kilix-transcript-clean, kilix-tui-utils, ${misc:Depends}
+Suggests: plebian-os-tools
 Description: plain requests to Kilix
  kilix-needle turns a request into one Kilix job. This package installs
  the command and its runtime under /usr/share/kilix-needle.

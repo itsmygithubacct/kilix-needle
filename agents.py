@@ -65,6 +65,8 @@ FIXTURE_DIRS = {
              "the current directory", "this project"],
 }
 
+TMUX_PROVIDERS = ("claude", "codex", "grok")
+EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
 TOOLS = [
     {"name": "agent",
      "description": "Start a coding-agent session in a directory, optionally with a task, "
@@ -77,6 +79,16 @@ TOOLS = [
          "model": {"type": "string", "description": "a model name, as written"},
          "place": {"type": "string", "enum": list(PLACES)}},
          "required": ["agent", "dir"]}},
+    {"name": "subagent",
+     "description": "Launch a fresh tmux session with tb-agent for an explicit subagent request",
+     "parameters": {"type": "object", "properties": {
+         "agent": {"type": "string", "enum": list(TMUX_PROVIDERS)},
+         "dir": {"type": "string", "description": "directory as written, or here"},
+         "session": {"type": "string", "description": "only an explicitly requested name"},
+         "model": {"type": "string"},
+         "effort": {"type": "string", "enum": list(EFFORTS)},
+         "prompt": {"type": "string", "description": "the exact task text"}},
+         "required": ["agent", "dir"], "additionalProperties": False}},
     {"name": "wait",
      "description": "Wait until a coding session is idle (its turn finished) or waiting "
                     "(it asks something)",
@@ -975,6 +987,11 @@ def _match(call: dict, want: Want, dirs) -> tuple[Action | None, str]:
                            f"as written")
         return forms[_plain(value)], ""
 
+    if name == "subagent":
+        expected = dict(want.args)
+        if args != expected:
+            return None, "the subagent launch must match the entire request"
+        return Action(name, expected), ""
     if name == "agent":
         if _resolve_name(AGENT_NAMES, args.get("agent")) != want.get("agent"):
             return None, f"the request names {want.get('agent')}"
@@ -1171,6 +1188,79 @@ def _says_no_task(original: str, plain: str) -> bool:
     return False
 
 
+# A subagent lives in a fresh tmux session, independent of the pane broker.
+# Read the entire launch here. Neither a model nor trailing shell options can
+# select a session, request a different permission mode or change the brief.
+_TMUX_START = r"(?:start|launch|run|open|spawn|create)"
+_TMUX_AGENT = r"(?P<agent>claude|codex|grok)"
+_TMUX_NAME = r"(?P<session>[a-z0-9][a-z0-9_-]{0,63})"
+_TMUX_ARTICLE = r"(?:(?:an? )?(?:new )?)"
+_TMUX_MODEL = r"(?P<model>[a-z0-9][a-z0-9._/-]{0,95})"
+_TMUX_EFFORT = "(?P<effort>" + "|".join(EFFORTS) + ")"
+_TMUX_PATH = r"(?:~?/[\w.+/-]*)"
+_TMUX_DIR = rf"(?P<dir>{_TMUX_PATH}|(?:the )?[a-z0-9][a-z0-9_-]* repo|[a-z0-9][a-z0-9_-]*)"
+_TMUX_TAIL = (
+    rf"(?:(?: in {_TMUX_DIR})|(?P<here> here))?"
+    rf"(?: with model {_TMUX_MODEL})?"
+    rf"(?: (?(model)and|with) {_TMUX_EFFORT} effort)?"
+    r"(?:(?P<marker> to |: )(?P<prompt>.+))?"
+)
+_TMUX_HEADS = (
+    rf"{_TMUX_AGENT} sub[- ]?agent(?: (?:named|called) {_TMUX_NAME})?",
+    rf"tmux (?:sub[- ]?)?agent (?:named|called) {_TMUX_NAME} using {_TMUX_AGENT}",
+    rf"{_TMUX_AGENT}(?: agent)? in {_TMUX_ARTICLE}tmux session"
+    rf"(?: (?:(?:named|called) |(?!(?:named|called|here|with|to|in)\b)){_TMUX_NAME})?",
+    rf"{_TMUX_AGENT}(?: (?:sub[- ]?)?agent)? (?:in tmux|via tb-agent|with tb-agent)"
+    rf"(?: (?:named|called) {_TMUX_NAME})?",
+    rf"tmux session(?: (?:named|called) {_TMUX_NAME})? (?:with|running) {_TMUX_AGENT}",
+    rf"sub[- ]?agent(?: (?:named|called) {_TMUX_NAME})? (?:using|with) {_TMUX_AGENT}",
+    rf"{_TMUX_AGENT} agent (?:named|called) {_TMUX_NAME} (?:with|via|using) tb-agent",
+)
+_TMUX_FLAGS = re.I | re.ASCII
+_TMUX_FORMS = [
+    re.compile(rf"{_TMUX_START} {_TMUX_ARTICLE}{head}{_TMUX_TAIL}", _TMUX_FLAGS)
+    for head in _TMUX_HEADS
+] + [
+    re.compile(rf"use tb-agent to {_TMUX_START} {_TMUX_AGENT} in session {_TMUX_NAME}"
+               + _TMUX_TAIL, _TMUX_FLAGS),
+    re.compile(rf"tb-agent {_TMUX_NAME} {_TMUX_AGENT}(?: --new)?(?: -C (?P<dir>{_TMUX_PATH}))?"
+               r"(?: --prompt (?P<prompt>.+))?", _TMUX_FLAGS),
+]
+
+
+def subagent_request(text: str) -> bool:
+    """Keep even malformed fresh-session directives out of the pane launcher."""
+    text = text.strip().lower()
+    if re.match(r"(?:use\s+)?tb-agent\b", text):
+        return True
+    head = re.split(r"\s+to\s+|:\s+|\s+and\s+", text, maxsplit=1)[0]
+    return bool(re.match(rf"(?:please\s+)?{_TMUX_START}\s", head)
+                and re.search(r"\b(?:sub[- ]?agent|tmux (?:session|agent)|in tmux|tb-agent)\b", head))
+
+
+def _subagent(text: str) -> Want | None:
+    for form in _TMUX_FORMS:
+        match = form.fullmatch(text)
+        if not match:
+            continue
+        args = match.groupdict()
+        directory = args.get("dir") or "here"
+        if ".." in directory.split("/") or directory.startswith("//"):
+            return None
+        prompt = args.get("prompt")
+        if prompt:
+            weak = "to" if args.get("marker") == " to " else None
+            if (len(prompt.encode()) > 1024 or not _payload_ok(Payload(prompt), weak)
+                    or any(subagent_request(p) for p in _PAYLOAD_END.split(prompt)[1:])):
+                return None
+        model = args.get("model")
+        effort = args.get("effort")
+        return _want("subagent", agent=args["agent"].lower(), dir=directory,
+                     session=args.get("session"), model=model,
+                     effort=effort.lower() if effort else None, prompt=prompt)
+    return None
+
+
 def parse(request: str, dirs: dict | None = FIXTURE_DIRS) -> list | None:
     """The actions the request states, as Want tuples, or None."""
     text = str(request)
@@ -1178,6 +1268,11 @@ def parse(request: str, dirs: dict | None = FIXTURE_DIRS) -> list | None:
     # bidi overrides, zero-width marks) that would change what is sent.
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") and ch != "\t" for ch in text):
         return None
+    if subagent_request(text):
+        if len(text) > MAX_REQUEST or "\t" in text:
+            return None
+        launch = _subagent(text.strip())
+        return [launch] if launch else None
     text = " ".join(text.split())
     if len(text) > MAX_REQUEST:
         return None
