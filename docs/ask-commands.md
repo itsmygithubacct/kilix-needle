@@ -28,10 +28,11 @@ succeeds, Ask can proceed to later actions in that confirmed plan.
 
 ## Shared command backends
 
-Ask uses LFM2 Kilix Commands by default, with a common command grammar and
-validation path for starting coding
-sessions, waiting for or messaging a named existing session, and opening the
-calculator, notepad, file manager or PDF viewer:
+Ask reads requests with its built-in command grammar by default. LFM2 Kilix
+Commands is an optional download; once it is installed, Ask uses it unless you
+have chosen another backend. Every backend shares one grammar and validation
+path for starting coding sessions, waiting for or messaging a named existing
+session, and opening the calculator, notepad, file manager or PDF viewer:
 
 ```sh
 kilix-needle install --commands
