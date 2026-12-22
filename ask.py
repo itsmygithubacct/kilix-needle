@@ -133,7 +133,10 @@ class Jobs:
         else:
             record = None
         if record is not None:
-            if self.commands is not None and not admits(job, record):
+            # A catalog action may fail after launch. Never replace its
+            # receipt with a second proposal for the compact command tools.
+            if (self.commands is not None and not admits(job, record)
+                    and not (job == "apps" and record.get("items"))):
                 return self.commands.run(request, dry_run=dry_run, assume_yes=assume_yes,
                                          confirm=self.confirm)
             return record
@@ -474,6 +477,8 @@ def cli_jobs(args, *, interactive: bool, engines: dict | None = None) -> tuple:
 
     def engine(job):
         if commands is not None:
+            if job == 'apps':
+                return commands_ask.Catalog('catalog grammar')
             if job == 'system' and backend != 'grammar':
                 return commands_ask.NoProposal(f'system grammar ({backend} selected for commands)')
             return commands_ask.NoProposal()

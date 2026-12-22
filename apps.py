@@ -1205,6 +1205,22 @@ def _plainly(action: Action, part: Part) -> bool:
     return bool(match) and _is_name(table, key, match["name"])
 
 
+def explicit(request: str, action: Action) -> bool:
+    """Whether the entire request is the canonical form of this one action.
+
+    Match the original wording, before _read can discard a scene-setting
+    clause, a purpose or an empty half of a conjunction. A settings screen
+    needs its own check because plain only requires it alongside a change.
+    """
+    text = _plain_words(request).rstrip(" .!")
+    if action.kind == "settings":
+        match = _SCREEN_FORM.fullmatch(text)
+        return bool(match and _is_name(SECTION_NAMES, action.args["section"],
+                                       match["name"] or match["name2"]))
+    return (action.kind in _PLAIN_TABLE and _plainly(action, Part(text, text, None))
+            and plain(request, [action]) is None)
+
+
 def plain(request: str, actions: list) -> str | None:
     """None when the whole request is plain; otherwise why not.
 

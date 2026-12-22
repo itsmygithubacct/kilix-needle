@@ -19,6 +19,40 @@ import history
 import needle_cli
 
 
+class CatalogGrammar(unittest.TestCase):
+    def test_ask_uses_the_catalog_only_for_a_whole_canonical_action(self):
+        for request, kind, args in (
+                ('open the weather app', 'launch', {'app': 'kilix-weather'}),
+                ('launch character map', 'launch', {'app': 'kilix-character-map'}),
+                ('play minesweeper', 'launch', {'app': 'minesweeper'}),
+                ('open the voice settings', 'settings', {'section': 'voice'}),
+                ('hide the clock', 'show', {'item': 'clock', 'on': False})):
+            with self.subTest(request=request), patch('apps_kilix._ready', return_value=True), \
+                    patch('apps_kilix.perform') as perform, patch.object(compact_runner, 'run') as run, \
+                    patch.object(commands_ask.Session, 'decide', side_effect=AssertionError('model')), \
+                    redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(ask.main(['--commands-backend', 'lfm2', '--plan', '--job', 'apps',
+                                           '--json', request]), 0)
+                item, = json.loads(output.getvalue())['items']
+                self.assertEqual((item['kind'], item['args'], item['outcome']), (kind, args, 'would'))
+                run.assert_not_called()
+                perform.assert_not_called()
+
+    def test_extra_words_and_a_second_action_never_become_one_launch(self):
+        catalog = commands_ask.Catalog()
+        for text in ('open the weather app if installed', 'open the weather app after noon',
+                     'launch character map or the calculator', 'open the text editor with X.pdf',
+                     'open the voice settings as a preview', 'where are my voice settings?',
+                     'open the weather app and', 'open solitaire and launch character map',
+                     'hide the clock and erase the logs', 'open the weather app?'):
+            with self.subTest(text=text):
+                self.assertEqual(catalog.complete(text)['function_calls'], [])
+
+    def test_a_new_tab_keeps_compact_readiness_checks(self):
+        self.assertEqual(commands_contract.exact_calls('open notepad in a new tab'),
+                         [{'name': 'open_app', 'arguments': {'app': 'kilix-notepad'}}])
+
+
 class AskCommands(unittest.TestCase):
     def test_system_refusal_names_the_selected_command_model_without_loading_it(self):
         question = 'how much free disk space do I have'

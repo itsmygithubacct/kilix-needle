@@ -41,6 +41,12 @@ kilix-needle ask --commands-backend grammar --plan "open calculator then open no
 kilix-needle ask --commands-backend grammar --yes --operation-id open-tools "open calculator then open notepad"
 ```
 
+For the other catalog entries, Ask also accepts one explicit app or settings
+action such as `open the weather app`, `launch character map`, or `open the
+voice settings`. The apps job checks the whole request against its catalog.
+Controls and settings changes keep their own checks. The compact tools above
+still handle their supported launches, including `open notepad in a new tab`.
+
 Use `open map.pdf in kilix-pdf` or `use the PDF viewer to open "Maps/June 1.pdf"`.
 Relative files use the calling directory. Absolute paths and `~/` paths also
 work. Quote names with spaces. A PDF must already be readable and the viewer

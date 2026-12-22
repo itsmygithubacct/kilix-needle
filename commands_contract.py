@@ -533,7 +533,7 @@ def _pdf_path(path):
 def _app_calls(request):
     text = _without_courtesy(request.strip())
     sentence_end = text == request.strip()
-    session = r'(?:\s+(?:in|for)\s+this\s+session)?'
+    session = r'(?:\s+(?:(?:in|for)\s+this\s+session|in\s+(?:a\s+)?new\s+(?:kilix\s+)?tab))?'
     desired = re.fullmatch(r"(?:I would like|I['’]d like|I need|I want)\s+(?:the\s+)?("+_NOUN+
                            r")\s+(?:opened|launched|started)(?:\s+now)?"+session+r'[.!]?', text, re.I)
     if desired:

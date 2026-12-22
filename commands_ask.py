@@ -18,6 +18,19 @@ class NoProposal:
         return {'type': 'call', 'function_calls': []}
 
 
+class Catalog(NoProposal):
+    """The apps job's closed catalog, limited to one complete reading."""
+    def complete(self, request):
+        import apps
+        import router
+        calls = router._apps_calls(request)
+        actions = apps.interpret(request, calls)
+        if (len(actions) == 1 and isinstance(actions[0], apps.Action)
+                and apps.explicit(request, actions[0])):
+            return {'type': 'call', 'function_calls': calls}
+        return super().complete(request)
+
+
 class Session:
     def __init__(self, backend='grammar', *, provider=None, cwd=None,
                  model_only=False, operation_id=None, host=None, journal=None):
