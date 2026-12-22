@@ -40,12 +40,19 @@ class Hints(unittest.TestCase):
             with self.subTest(kind=kind):
                 self.assertIsNone(plain(first, [action]))
 
-
     def test_a_panes_request_that_reads_as_nothing_names_what_the_job_does(self):
-        import panes_exact
+        import pane_inventory
         hint = needle_cli._hint("panes", "Find the pane titled bench-target in this tab and report its pane identifier.",
                                 {"status": 0, "items": [], "note": "There is no pane or tab action in that request."})
-        self.assertIn("close the pane titled bench-target", hint)
+        self.assertTrue(hint.startswith("accepted forms: "))
+        self.assertIn("show pane named NAME", hint)
+        for form in hint.removeprefix("accepted forms: ").split("  |  "):
+            with self.subTest(form=form):
+                text = form.replace("NAME", "bench-target").replace("ID", "40")
+                self.assertIsNotNone(pane_inventory.parse(text))
+
+    def test_explicit_named_pane_actions_still_have_exact_readings(self):
+        import panes_exact
         for form in ("go to the pane titled bench-target", "close the pane titled bench-target"):
             with self.subTest(form=form):
                 self.assertIsNotNone(panes_exact.read(form))

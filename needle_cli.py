@@ -190,8 +190,7 @@ def _never(_question: str) -> bool:
     return False
 
 
-_INVENTORY_HINT = ("Try 'list panes' for IDs, 'show pane ID details' for one pane, "
-                   "or 'show pane named NAME' for an exact title.")
+_INVENTORY_HINT = "accepted forms: list panes  |  show pane ID details  |  show pane named NAME"
 
 
 def run_request(engine: Engine, request: str, options: Options,
@@ -395,7 +394,9 @@ def _hint(job: str, request: str, result: dict) -> str | None:
         if kinds:
             return "accepted form: " + examples[kinds[0]]
         if job == "panes" and not items:
-            return _INVENTORY_HINT + " Use 'go to pane ID' to focus one."
+            if pane_inventory.inspection(request):
+                return _INVENTORY_HINT
+            return _INVENTORY_HINT + "  |  go to pane ID"
         return None
     return f"accepted forms: {examples}" if examples else None
 
