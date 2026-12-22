@@ -664,14 +664,15 @@ _F_HERE = re.compile(r'\bin\s+(?:this|the\s+current|my\s+current)\s+(?:directory
                      r'|\b(?:the\s+)?current\s+(?:working\s+)?(?:directory|folder)\b', re.I)
 _F_SIDE = {'right': 'right', 'right-hand': 'right', 'left': 'left', 'left-hand': 'left', 'up': 'up', 'upper': 'up',
            'top': 'up', 'above': 'up', 'down': 'down', 'lower': 'down', 'bottom': 'down', 'below': 'down',
-           'underneath': 'down', 'beneath': 'down'}
+           'under': 'down', 'underneath': 'down', 'beneath': 'down'}
 _F_ANCHOR = r'(?:me|this\s+(?:pane|one)|the\s+current\s+(?:pane|one))'
 _F_PLACE = re.compile(
     r'(?:(?:and\s+)?put\s+it\s+)?(?:(?:in|into|as|using|use|with|on|open\s+it\s+in)\s+)?'
     # "The left pane" may already exist. This operation creates a split.
     r'(?:(?:a|an|the(?=\s+new\b))\s+)?(?:new\s+)?(?:kilix\s+)?'
     r'(?:(?P<adj>right-hand|left-hand|right|left|up|down|upper|lower|top|bottom)\s+(?:split|pane)'
-    r'|(?:split|pane)\s+(?:(?:to|on)\s+(?:the\s+|my\s+)?)?(?P<after>right|left|above|below|underneath|beneath|up|down)'
+    r'|(?:split|pane)\s+(?:(?:to|on)\s+(?:the\s+|my\s+)?)?'
+    rf'(?P<after>right|left|above|below|underneath|beneath|up|down|under(?=\s+{_F_ANCHOR}\b))'
     rf'(?:\s+(?:of\s+)?{_F_ANCHOR})?)\b'
     rf'|\b(?:on|to)\s+(?:the\s+|my\s+)(?P<side>right|left)(?:\s+of\s+{_F_ANCHOR})?\b'
     r'|\b(?P<tab>(?:in\s+)?(?:a\s+)?(?:(?:new|fresh)\s+)?(?:kilix\s+)?tab)\b', re.I)

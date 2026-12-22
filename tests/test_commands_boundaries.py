@@ -115,6 +115,17 @@ class CommandBoundaries(unittest.TestCase):
         self.check('Start Codex under "./lotus under water" using gpt-6: test views',
                    [call('start_codex', directory='./lotus under water', model='gpt-6', task='test views')])
 
+    def test_under_needs_an_anchor_to_specify_a_split_direction(self):
+        for anchor in ('me', 'this pane', 'the current pane'):
+            self.check('Get Codex started in a split under ' + anchor + ' in ./lotus',
+                       [call('start_codex', directory='./lotus', place='down')])
+        self.check('Launch Codex under ./lotus in a new split under me',
+                   [call('start_codex', directory='./lotus', place='down')])
+        for request in ('Start Codex in a split under', 'Start Codex in a split under ./lotus',
+                        'Start Codex in a split under pane 81', 'Start Codex in the pane under me',
+                        'Start Codex in a split under me in a tab', 'Launch Codex in a split under me if idle'):
+            self.refuse(request)
+
     def test_pdf_aliases_and_relative_literals(self):
         for path in ('Notes.v3.PDF', './notes.pdf', '../plans/part-3.pdf', 'docs/a.pdf', '~/docs/a.pdf'):
             wanted = [call('open_app', app='kilix-pdf', file_path=path)]
