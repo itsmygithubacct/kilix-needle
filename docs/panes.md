@@ -19,6 +19,14 @@ Reference for [kilix-needle](../README.md).
 | close this pane, close tab 2 | close a pane or tab | **asks** |
 | run make test in the left pane | type a command and press Enter | **asks** |
 
+For a person, a single command runs straight away only when the grammar
+reads it completely and the target is unique. A partial title match, a name
+in more than one tab, a model-only proposal or a batch needs a question.
+Set `KILIX_ASK_CONFIRM=always` to ask for each request, including inventory.
+Interactive approvals apply to the resolved command and pane identities.
+A changed command or identity requires a new request. Completed actions
+include manual reversal instructions where the previous state is available.
+
 Ask reads blank panes and tabs directly, including `new tab named "Build log"`.
 Quote a title containing spaces. `focus pane id 200` and `focus pane 200`
 both select pane 200. `focus tab 2` selects by position. `focus tab named first`

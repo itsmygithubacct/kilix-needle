@@ -44,6 +44,7 @@ from typing import Callable
 
 from actions import LEGACY_TOOLS, Action, Refusal, interpret, plain
 import app_controls
+import ask_policy
 import pane_inventory
 import asset
 import history
@@ -170,6 +171,10 @@ class Options:
     # nothing is ever read from stdin (for MCP, stdin is the protocol stream).
     agent: bool = False
     under_overlay: bool = False
+    # Only the human CLI opts into the convenience policy. Tool calls keep
+    # their existing plan/act and explicit-authorization contract.
+    human: bool = False
+    review: ask_policy.Review | None = None
 
 
 def _terminal_confirm(question: str) -> bool:
@@ -196,6 +201,15 @@ def run_request(engine: Engine, request: str, options: Options,
         # Inventory never goes through the model's action proposals.
         query = pane_inventory.parse(request)
         if query is not None:
+            if options.human and not options.agent and not ask_policy.automatic(
+                    "list_panes", exact=True, unique=True) and not options.assume_yes:
+                item = {"kind": "list_panes", "args": {}, "outcome": "would",
+                        "summary": f"read the requested {query.unit}"}
+                if options.dry_run:
+                    return {"request": request, "status": 0, "items": [item], "needs_confirmation": True}
+                if not confirm(f"  {item['summary']}? [y/N] "):
+                    item.update(outcome="skipped", reason="declined")
+                    return {"request": request, "status": 1, "items": [item]}
             try:
                 tree = kilix.snapshot(under_overlay=options.under_overlay)
                 items = pane_inventory.items(query, tree)
@@ -238,7 +252,7 @@ def run_request(engine: Engine, request: str, options: Options,
         calls, canonical = found
         # Checked and confirmed as the canonical sentence it was read as; the
         # history keeps the words the person or agent sent.
-        record = run_calls(canonical, calls, options, confirm)
+        record = run_calls(canonical, calls, options, confirm, exact=True)
         record["request"] = request
         if canonical.casefold() != " ".join(request.split()).strip(" .!").casefold():
             record["read_as"] = canonical       # only when it differs: no echo
@@ -429,7 +443,7 @@ def _recorded(job: str, engine, request: str, options: Options, run, exact=None)
 
 
 def run_calls(request: str, calls: list, options: Options,
-              confirm: Callable[[str], bool] = _terminal_confirm) -> dict:
+              confirm: Callable[[str], bool] = _terminal_confirm, *, exact: bool = False) -> dict:
     """Shared execution path for Needle 2 and external kilix-ml inference.
 
     Calls are untrusted model proposals. They always pass interpretation,
@@ -470,11 +484,25 @@ def run_calls(request: str, calls: list, options: Options,
         tree = kilix.snapshot(under_overlay=options.under_overlay) if actions else None
     except kilix.KilixError as error:
         tree, snapshot_error = None, str(error)
+    human = options.human and not options.agent
+    if human and tree is not None and len(actions) > 1:
+        # A later unresolved target must not leave an earlier action running.
+        for action in actions:
+            try:
+                kilix.resolve(action, tree)
+            except kilix.KilixError as error:
+                entry = {"kind": action.kind, "args": dict(action.args),
+                         "outcome": "unresolved", "reason": str(error)}
+                if isinstance(error, kilix.ShellInputUnverified):
+                    _shell_input_refusal(entry, error)
+                items.append(entry)
+                record.update(status=1, note="the complete plan could not be resolved")
+                return record
     # Once any action is refused, unresolved or fails, nothing later runs on a
     # yes given in advance (review KN-R4-04: an unresolved go-to was skipped
     # and the close after it ran).
     broken = False
-    for action in actions:
+    for index, action in enumerate(actions):
         entry = {"kind": action.kind, "args": dict(action.args)}
         items.append(entry)
         if tree is None:
@@ -506,6 +534,17 @@ def run_calls(request: str, calls: list, options: Options,
             broken = True
             continue
         entry["summary"] = step.summary
+        automatic = False
+        if human:
+            effect = "program" if action.args.get("program") else action.kind
+            unique = not (step.fuzzy or step.elsewhere) and tree.context_unique
+            automatic = ask_policy.mark(record, effect, exact=exact and not hold,
+                                        unique=unique, count=len(actions))
+            if options.review and not options.review.matches(
+                    options.dry_run, index, (actions, step, kilix._identities(tree), unique)):
+                entry.update(outcome="refused", reason="the planned pane or tab changed, review it again")
+                record["status"] = 1
+                return record
         if options.agent and tree.caller is not None and tree.caller.get("id") in step.closes:
             entry.update(outcome="refused",
                          reason="an agent may not close its own pane or the tab it is in")
@@ -517,7 +556,7 @@ def run_calls(request: str, calls: list, options: Options,
             continue
         # --yes answers for a risky action; a partly refused request still needs a
         # person, because what survived may be the wrong half of a misreading.
-        needs_yes = hold or action.risky
+        needs_yes = not automatic if human else hold or action.risky
         # A yes given in advance (--yes, MCP confirm_risky) covers only a plain
         # instruction; anything else waits for a person who sees the target
         # (review R2: word lists of what to refuse were always one word short).
@@ -527,6 +566,9 @@ def run_calls(request: str, calls: list, options: Options,
         own = tree.caller is not None and tree.caller.get("id") in step.closes
         waived = (options.assume_yes and not hold and not broken and unplain is None
                   and not step.fuzzy and not step.elsewhere and not own)
+        if human:
+            waived = (waived and exact and unique) or bool(
+                options.review and options.review.confirmed and not hold and not broken)
         if needs_yes and not waived \
                 and not confirm(f"  {step.summary}? [y/N] "):
             entry["outcome"] = "skipped"
@@ -568,6 +610,8 @@ def run_calls(request: str, calls: list, options: Options,
             entry.update(outcome="failed", reason=str(error))
             record["status"] = 1
             return record
+        if human and (undo := kilix.undo_hint(step, tree)):
+            entry["undo"] = undo
         # A later numbered tab still means the tab it was when the request was
         # made: its step was resolved above to an id, never to a position.
         entry["outcome"] = "done"
@@ -754,6 +798,8 @@ def render(record: dict) -> str:
             lines.append(f"  failed: {item['reason']}")
         else:
             lines.append(f"  done: {item['summary']}")
+            if item.get("undo"):
+                lines.append(f"  {item['undo']}")
             if "result" in item:
                 lines.append(json.dumps(item["result"], ensure_ascii=True, indent=2))
     return "\n".join(lines)
@@ -764,10 +810,9 @@ def handle(engine: Engine, request: str, *, dry_run: bool = False, assume_yes: b
            under_overlay: bool = False, job: str = jobs.DEFAULT,
            baseline: bool = False, model_label=None) -> int:
     """Run one request and print it. 0 = done or nothing to do, 1 = otherwise."""
-    import ask_policy
     request, preview = ask_policy.preview(request)
     options = Options(dry_run=dry_run or preview, assume_yes=assume_yes and not preview, agent=agent,
-                      under_overlay=under_overlay)
+                      under_overlay=under_overlay, human=not agent)
     import system_collect
     run = {"apps": run_apps_request, "agents": run_agents_request}.get(job, run_request)
     if job == "system":

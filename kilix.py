@@ -217,6 +217,13 @@ class Tree:
             raise KilixError("the active tab has no panes")
         self.active_pane = own_pane or next((w for w in windows if w.get("is_active")),
                                             windows[0])
+        # A historical display fallback to the first window/tab must never
+        # count as a unique caller for automatic human actions.
+        focused = [w for w in data if w.get("is_focused")] or [w for w in data if w.get("is_active")]
+        self.context_unique = own_pane is not None or (
+            not own and not under_overlay and (len(data) == 1 or len(focused) == 1)
+            and (len(self.tabs) == 1 or sum(bool(t.get("is_active")) for t in self.tabs) == 1)
+            and (len(windows) == 1 or sum(bool(w.get("is_active")) for w in windows) == 1))
 
     def _all_panes(self):
         for tab in self.tabs:
@@ -269,9 +276,11 @@ class Tree:
             # A pane id the request states ("pane 70", "pane:70", "#70"): the
             # ids `kilix panes` prints are kitty window ids (route benchmark).
             wanted = int(ref[3:])
-            for _tab, window in panes:
-                if window.get("id") == wanted:
-                    return window
+            found = [window for _tab, window in panes if window.get("id") == wanted]
+            if len(found) == 1:
+                return found[0]
+            if found:
+                raise KilixError(f"pane identity {wanted} is ambiguous")
             raise KilixError(f"there is no pane {wanted}")
         name = ref[5:].casefold()
 
@@ -381,6 +390,31 @@ def resolve(action: Action, tree: Tree) -> Step:
     tree.fuzzy = tree.elsewhere = False
     step = _resolve(action, tree)
     return dataclasses.replace(step, fuzzy=tree.fuzzy, elsewhere=tree.elsewhere)
+
+
+def undo_hint(step: Step, tree: Tree) -> str:
+    """Manual reversal from the same pre-action snapshot, never a second act."""
+    kind, args = step.action.kind, step.action.args
+    if kind in ("open_pane", "open_tab"):
+        return f"Close the new {kind[5:]} when it is safe."
+    if kind in ("go_to_tab", "go_to_pane"):
+        return f"To return to the calling pane, focus pane {tree.active_pane['id']}."
+    if kind == "arrange_panes":
+        old = tree.active_tab.get("layout")
+        if old and old != args["layout"] and old in (tree.active_tab.get("enabled_layouts") or []):
+            return f"To restore the previous layout, set the layout to {old}."
+    if kind in ("rename_tab", "rename_pane"):
+        unit = kind[7:]
+        target = (tree.tab(args.get("tab", "current")) if unit == "tab"
+                  else tree.pane(args["pane"]))
+        old = target.get("title")
+        if old and old != args["name"]:
+            return f"To restore the displayed title, rename {unit} id {target['id']} to {old!r}."
+    if kind == "resize_pane":
+        target = tree.pane(args.get("pane", "current"))
+        reverse = {"wider": "narrower", "narrower": "wider", "taller": "shorter", "shorter": "taller"}
+        return f"To adjust it back, make pane {target['id']} {reverse[args['direction']]} by {args['amount']}."
+    return ""
 
 
 def _resolve(action: Action, tree: Tree) -> Step:

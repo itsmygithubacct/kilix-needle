@@ -52,11 +52,19 @@ class Handle(unittest.TestCase):
         finally:
             sys.stdin, sys.stdout = saved
 
-    def test_safe_model_action_runs_without_asking(self):
+    def test_checked_relative_focus_runs_without_a_model_or_question(self):
         status, calls, out, engine = self.run_request("move to the next tab", call("go_to_tab", tab="next"))
         self.assertEqual((status, calls), (0, [(["focus-tab", "--match=id:10"], None)]))
         self.assertNotIn("[y/N]", out)
-        self.assertEqual(engine.resets, 1)  # each request starts a fresh session
+        self.assertEqual(engine.resets, 0)
+
+    def test_model_only_focus_needs_a_person_even_with_advance_consent(self):
+        request = ("flip over to the next tab", call("go_to_tab", tab="next"))
+        status, calls, out, engine = self.run_request(*request, yes=True)
+        self.assertEqual((status, calls, engine.resets), (1, [], 1))
+        self.assertIn("[y/N]", out)
+        status, calls, _, _ = self.run_request(*request, answers=["y"])
+        self.assertEqual((status, calls), (0, [(["focus-tab", "--match=id:10"], None)]))
 
     def test_risky_action_runs_only_on_yes(self):
         request = ("close this pane", call("close_pane", pane="this"))
@@ -136,13 +144,13 @@ class Handle(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertIn("would close tab 2 'work'", out)
 
-    def test_unresolvable_action_is_reported_and_others_continue(self):
+    def test_unresolvable_action_is_reported_without_automatic_partial_execution(self):
         status, calls, out, _ = self.run_request(
             "go to the emacs pane and make it a grid",
             call("go_to_pane", pane="emacs"), call("arrange_panes", layout="grid"))
         self.assertEqual(status, 1)
         self.assertIn("no pane is called or running 'emacs'", out)
-        self.assertEqual(calls, [(["goto-layout", "--match=id:30", "grid"], None)])
+        self.assertEqual(calls, [])
 
     def test_no_calls_and_bad_prompts(self):
         status, calls, out, _ = self.run_request("what's the weather")

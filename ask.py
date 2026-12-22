@@ -96,6 +96,7 @@ class Jobs:
         self.confirm, self.agent = confirm, agent
         self.agents_cwd, self.files_cwd, self.under_overlay = agents_cwd, files_cwd, under_overlay
         self.commands, self.suggest = commands, suggest
+        self.review = None
 
     def run(self, job: str, request: str, *, dry_run: bool, assume_yes: bool = False) -> dict:
         import needle_cli
@@ -109,7 +110,8 @@ class Jobs:
         # The agents job's consent is the request itself; no yes widens it.
         options = needle_cli.Options(dry_run=dry_run,
                                      assume_yes=assume_yes and not dry_run and job != "agents",
-                                     agent=self.agent, under_overlay=self.under_overlay)
+                                     agent=self.agent, under_overlay=self.under_overlay,
+                                     human=not self.agent, review=self.review)
         if job == "system":
             import system_dispatch
             source = {"label": None}
@@ -537,6 +539,14 @@ def _yes(question: str) -> bool:
 
 def interactive(request: str, jobs: Jobs) -> int:
     """Show a question only when the resolved human plan requires consent."""
+    jobs.review = ask_policy.Review()
+    try:
+        return _interactive(request, jobs)
+    finally:
+        jobs.review = None
+
+
+def _interactive(request: str, jobs: Jobs) -> int:
     plan = ask(request, jobs, act=False)
     if plan.get("preview"):
         print(render(plan))
@@ -560,6 +570,7 @@ def interactive(request: str, jobs: Jobs) -> int:
         if not confirmed:
             print("not run")
             return 1
+        jobs.review.confirmed = True
     # Never turn an automatic decision into an advance yes. The execution
     # path checks the effect and target again.
     done = ask(request, jobs, act=True, assume_yes=confirmed,

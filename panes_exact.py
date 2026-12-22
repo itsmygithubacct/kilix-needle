@@ -111,7 +111,7 @@ _SIDES = {"down": "below", "up": "above"}
 # Relative navigation names an order, not a title or a spatial neighbour.
 # Match the whole request so a time, condition or second action stays with
 # the model. Resolution still counts from the caller and checks ambiguity.
-_NAVIGATE = r"(?:(?:go\s+to|switch\s+to|focus|jump\s+to)\s+)?"
+_NAVIGATE = r"(?:(?:(?:go|switch|move|jump)\s+to|focus)\s+)?"
 _RELATIVE_FORMS = (
     ("previous", re.compile(_NAVIGATE + r"(?:the\s+)?(?P<unit>tab|pane)\s+before\s+this\s+one", re.I)),
     ("next", re.compile(_NAVIGATE + r"(?:the\s+)?(?P<unit>tab|pane)\s+after\s+this\s+one", re.I)),

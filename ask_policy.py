@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import dataclass, field
 
 
 # Effect of a *resolved* operation. The same policy applies no matter how
@@ -37,6 +38,19 @@ def mark(record: dict, effect: str, *, exact: bool, unique: bool, count: int = 1
     run = automatic(effect, exact=exact, unique=unique, count=count)
     record["needs_confirmation"] = not run
     return run
+
+
+@dataclass
+class Review:
+    """In-memory bindings for one interactive request, never persisted."""
+    steps: list = field(default_factory=list)
+    confirmed: bool = False
+
+    def matches(self, dry_run, index, step):
+        if dry_run:
+            self.steps.append(step)
+            return True
+        return index < len(self.steps) and self.steps[index] == step
 
 
 _PREFIX = re.compile(
