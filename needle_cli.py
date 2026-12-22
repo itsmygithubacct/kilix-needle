@@ -204,15 +204,19 @@ def run_request(engine: Engine, request: str, options: Options,
         # Inventory never goes through the model's action proposals.
         query = pane_inventory.parse(request)
         if query is not None:
-            # A combined list reads one snapshot, subject to both policies.
-            effects = ["list_" + unit for unit in query.unit.split(" and ")]
-            if options.human and not options.agent and not options.assume_yes and not all(
-                    ask_policy.automatic(effect, exact=True, unique=True) for effect in effects):
+            # An explicit human preview describes the read before fetching
+            # any rows. MCP inventory plans still return the snapshot.
+            if options.human and not options.agent:
+                effects = ["list_" + unit for unit in query.unit.split(" and ")]
+                automatic = all(ask_policy.automatic(effect, exact=True, unique=True) for effect in effects)
+                what = "pane details" if query.details else query.unit
+                if query.targets:
+                    what += " for " + ", ".join(repr(t) for t in query.targets)
                 item = {"kind": effects[0], "args": {}, "outcome": "would",
-                        "summary": f"read the requested {query.unit}"}
+                        "summary": f"read the requested {what}"}
                 if options.dry_run:
-                    return {"request": request, "status": 0, "items": [item], "needs_confirmation": True}
-                if not confirm(f"  {item['summary']}? [y/N] "):
+                    return {"request": request, "status": 0, "items": [item], "needs_confirmation": not automatic}
+                if not (automatic or options.assume_yes or confirm(f"  {item['summary']}? [y/N] ")):
                     item.update(outcome="skipped", reason="declined")
                     return {"request": request, "status": 1, "items": [item]}
             try:

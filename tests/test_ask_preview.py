@@ -14,6 +14,33 @@ import needle_cli
 
 
 class Preview(unittest.TestCase):
+    def test_human_inventory_previews_do_not_read_the_snapshot(self):
+        with patch("kilix.snapshot", side_effect=AssertionError("preview collected inventory")) as snapshot, \
+                patch.object(ask, "_yes", side_effect=AssertionError("preview asked")):
+            for prefix, text in ((["ask", "--plan"], "list panes"),
+                                 (["panes", "--preview"], "list tabs"),
+                                 (["ask", "--dry-run"], "show tabs and panes"),
+                                 (["ask"], "preview: show pane 301 details"),
+                                 (["panes"], "plan: show panes named editor and build")):
+                with self.subTest(text=text), contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(needle_cli.main([*prefix, "--json", "--yes", text]), 0)
+                    record = json.loads(out.getvalue())
+                    self.assertEqual([i["outcome"] for i in record["items"]], ["would"])
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(ask.main(["--interactive", "preview: show pane 301"]), 0)
+                self.assertIn("would", out.getvalue())
+                self.assertIn("301", out.getvalue())
+            snapshot.assert_not_called()
+
+    def test_interactive_inventory_without_preview_still_reads_exactly_once(self):
+        import kilix
+        with patch("kilix.snapshot", return_value=kilix.Tree(desktop())) as snapshot, \
+                patch.object(ask, "_yes", side_effect=AssertionError("ordinary read asked")), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(ask.main(["--interactive", "show pane 301"]), 0)
+            self.assertIn("build", out.getvalue())
+            snapshot.assert_called_once()
+
     def test_both_cli_forms_and_label_orders(self):
         with FakeKilix(desktop()) as fake, patch.object(ask, '_yes', side_effect=AssertionError('asked')):
             for request in ('preview close tab 2', 'plan only: close tab 2',

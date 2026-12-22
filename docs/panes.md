@@ -68,7 +68,9 @@ ambiguous, and it is refused.
 ## Inspect panes without changing them
 
 `list panes`, `list tabs` and `show panes and tabs` read one snapshot of the
-current Kilix window. For the foreground command too, try these requests.
+current Kilix window. In the human CLI, `--plan` or `preview:` describes
+the read without fetching any rows. MCP inventory plans return the
+requested rows. For the foreground command too, try these requests.
 
 - `show pane 215`
 - `inspect the pane named "release build"`
