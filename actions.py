@@ -420,7 +420,8 @@ def _pane_phrases(target: str) -> list[str]:
         return out
     if target.startswith("id:"):
         n = target[3:]
-        return [rf"(?:the )?(?:pane|window)\s*(?:id\s*)?[:#]?\s*{n}", rf"#{n}"]
+        return [rf"(?:the )?(?:pane|window)\s*(?:id\s*)?[:#]?\s*{n}(?: in (?:this|the current) tab)?",
+                rf"#{n}"]
     name = re.escape((target[5:] if target.startswith("name:") else target).casefold())
     here = r"(?: in (?:this|the current) tab)?"   # narrows, never widens
     return [rf"(?:the |that )?{name} {unit}{here}",
@@ -1578,10 +1579,11 @@ def _admit(name: str, args: dict, prompt: str) -> Action | Refusal:
         if name == "go_to_pane" and not _moves(prompt):
             return Refusal(name, "the request does not ask to go anywhere")
         out = {"pane": target}
-        if name == "go_to_pane":
+        if name == "go_to_pane" or re.search(r"\bin\s+(?:this|the\s+current)\s+tab\b",
+                                             _unquoted(prompt), re.I):
             scope = _navigation_scope(prompt)
             if isinstance(scope, Refusal):
-                return scope
+                return Refusal(name, scope.reason)
             if scope:
                 out["pane_scope"] = scope
         if name == "run_in_pane":

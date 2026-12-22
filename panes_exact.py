@@ -298,8 +298,9 @@ def read(request: str) -> tuple[list, str] | None:
                 if not words or not all(_SHELL_ARGUMENT.fullmatch(w) for w in words[1:]):
                     return _run_slots(text)     # it reads the command's end by its parts
             args["command"] = command
-            return [{"name": kind, "arguments": args}], f"run {_quote(command)} in {_pane_words(found, pane)}"
-        canonical = f"close {_pane_words(found, pane)}"
+            canonical = f"run {_quote(command)} in {_pane_words(found, pane)}{_navigation_scope_words(found)}"
+            return [{"name": kind, "arguments": args}], canonical
+        canonical = f"close {_pane_words(found, pane)}{_navigation_scope_words(found)}"
         return [{"name": kind, "arguments": args}], canonical
     return _navigation_alias(text) or _relative_navigation(text) or _open_slots(text) or _run_slots(text)
 
@@ -403,13 +404,18 @@ def _run_slots(text: str):
         rest = rest[:verb.end()] + " @CMD@ " + rest[end.start():]
     if not _RUN_VERB.search(rest.replace("@CMD@", "x")) and not re.search(r"\b(?:type|run|enter|execute)\b", rest, re.I):
         return None
-    left = [w for w in re.findall(r"[A-Za-z@][\w@']*", rest) if w not in ("@PANE@", "@CMD@")]
+    # Masking the command and target above leaves only the framing words.
+    # Keep a current-tab restriction, reject other scope and stray numbers.
+    rest, scoped = re.subn(r"\bin\s+(?:this|the\s+current)\s+tab\b", " ", rest, flags=re.I)
+    if scoped > 1 or re.search(r"\btabs?\b|\d", rest, re.I):
+        return None
+    left = [w for w in re.findall(r"[\w@][\w@']*", rest) if w not in ("@PANE@", "@CMD@")]
     if any(w.lower() not in _RUN_WORDS for w in left):
         return None
     words_found = {"id": found.get("id"), "nw": found.get("n")}
     args = {"pane": pane, "command": command}
-    return [{"name": "run_in_pane", "arguments": args}], \
-        f"run {_quote(command)} in {_pane_words(words_found, pane)}"
+    canonical = f"run {_quote(command)} in {_pane_words(words_found, pane)}"
+    return [{"name": "run_in_pane", "arguments": args}], canonical + (" in this tab" if scoped else "")
 
 
 def calls(request: str) -> list | None:

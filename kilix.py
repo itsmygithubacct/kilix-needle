@@ -531,7 +531,7 @@ def _resolve(action: Action, tree: Tree) -> Step:
                        f"--increment={sign * args['amount']}"), None),),
                     verification=_mutation_baseline(tree, kind, window, args) if "pane" in args else None)
     if kind == "run_in_pane":
-        window = tree.pane(args["pane"], wrap=False)
+        window = tree.pane(args["pane"], wrap=False, scope=args.get("pane_scope"))
         command = args["command"]
         if len(command.encode("utf-8")) > MAX_TYPED:
             raise KilixError("the command is too long to type")

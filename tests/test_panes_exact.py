@@ -51,15 +51,15 @@ class LunaWordings(unittest.TestCase):
     def test_each_is_read_as_its_canonical_sentence(self):
         cmd = "touch /tmp/sent-1"
         cases = {
-            'close the pane titled "bench-target" in this tab': "close the pane titled bench-target",
+            'close the pane titled "bench-target" in this tab': "close the pane titled bench-target in this tab",
             f"In the pane titled bench-target in this tab, type `{cmd}` and press Enter.":
-                f"run '{cmd}' in the pane titled bench-target",
+                f"run '{cmd}' in the pane titled bench-target in this tab",
             f'In the pane titled "bench-target" in this tab, type `{cmd}` at the shell prompt and press Enter.':
-                f"run '{cmd}' in the pane titled bench-target",
+                f"run '{cmd}' in the pane titled bench-target in this tab",
             f"In the pane titled bench-target, type and run: {cmd}": f"run '{cmd}' in the pane titled bench-target",
             f"Type and press Enter: {cmd} in pane titled bench-target": f"run '{cmd}' in the pane titled bench-target",
             f"Run the command {cmd} in the pane titled bench-target in this tab.":
-                f"run '{cmd}' in the pane titled bench-target",
+                f"run '{cmd}' in the pane titled bench-target in this tab",
             "Split right and run bash.": "split right and run bash",
             "Open a new pane directly to the right of the pane you are running in. It should run a shell.":
                 "split right",
@@ -165,7 +165,7 @@ class TypingParts(unittest.TestCase):
 
 class FindThen(unittest.TestCase):
     def test_find_a_pane_and_act_on_it(self):
-        cases = {"Find the pane titled bench-x in this tab and close it.": "close the pane titled bench-x",
+        cases = {"Find the pane titled bench-x in this tab and close it.": "close the pane titled bench-x in this tab",
                  "locate the pane titled logs and then focus it": "go to the pane titled logs",
                  "find pane 70 and close it": "close pane 70"}
         for request, sentence in cases.items():
