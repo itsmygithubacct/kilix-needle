@@ -74,6 +74,15 @@ class Preview(unittest.TestCase):
             with self.subTest(text=text), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ask.main(['--commands-backend', 'grammar', '--yes', text]), 1)
 
+    def test_an_unread_preview_does_not_offer_an_unqualified_action(self):
+        suggest = Mock(return_value=None)
+        jobs = ask.Jobs(lambda _: commands_ask.NoProposal(), None, agent=False,
+                        commands=commands_ask.Session(), confirm=self.fail, suggest=suggest)
+        record = ask.ask('preview: Codex in a split on the right, please.', jobs, act=True)
+        self.assertTrue(record['preview'])
+        self.assertNotIn('suggestion', record)
+        suggest.assert_not_called()
+
     def test_plan_does_not_open_a_missing_models_installer(self):
         import argparse
         import asset

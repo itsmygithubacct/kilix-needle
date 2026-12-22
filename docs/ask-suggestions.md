@@ -16,6 +16,11 @@ The grammar itself reads most of the wordings a suggestion used to be needed
 for ("Run Codex in dusk-ferry in a split below" is now planned directly); see
 [Ask phrasing](ask-phrasing.md). A suggestion is now for what is left.
 
+Ask skips a rewrite if it would have to infer a project root or turn an
+existing pane into a new split. Give the path or ask for a new split in a
+specific direction. An unread natural-language preview keeps its preview
+intent and offers no replacement command that drops that instruction.
+
 ## The setting
 
 `kilix-needle workflows suggest` prints the setting; `--set` saves it.

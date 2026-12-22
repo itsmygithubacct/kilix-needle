@@ -294,7 +294,7 @@ def ask(request: str, jobs: Jobs, *, act: bool, assume_yes: bool = False,
     record = _ask(request, jobs, act=act, assume_yes=assume_yes, job=job, route=route, default=default)
     if preview:
         record["preview"] = True
-    if job is None and route is None:
+    if not preview and job is None and route is None:
         _suggest(jobs, request, record)
     return record
 

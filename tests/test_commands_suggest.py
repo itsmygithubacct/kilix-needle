@@ -419,6 +419,32 @@ def builds(wording, *extra):
 class Suggest(unittest.TestCase):
     MODEL = (COMMAND, YES)
 
+    def test_a_rewrite_cannot_replace_an_unresolved_launch_scope(self):
+        def forbidden(*args):
+            self.fail("an unsupported location should not reach either model")
+
+        for text in ("start codex in the project root", "Codex at the root of my repo, please.",
+                     "start codex in this repository's root", "message codex in the repo root: ready",
+                     "Codex in the left pane", "start codex here in the pane to the left",
+                     "start codex in the current tab", "use that existing pane for codex",
+                     "run codex inside this pane", "open codex in my existing tab",
+                     'Tell the codex in the pane on the left: "go"'):
+            with self.subTest(text=text):
+                self.assertFalse(suggest.possible(text))
+                self.assertEqual(suggest.plans(text), [])
+                self.assertIsNone(suggest.suggest(text, forbidden, propose=forbidden))
+                self.assertIsNone(suggest.suggest(text, propose=forbidden))
+        context = suggest._context('Tell the codex in the pane on the left: "go"')
+        self.assertEqual(suggest._ruled_out(context), "unsaid")
+        for text in ('Codex in a new split to the left, please.',
+                     'Codex to the left of this pane, please.',
+                     'Codex in a split above the current pane, please.',
+                     'Codex to the right of the active pane, please.',
+                     'Put Codex on this: inspect the project root',
+                     'Please get Codex going with task "read the current tab"'):
+            with self.subTest(text=text):
+                self.assertTrue(contract.exact_calls(text) or suggest.possible(text))
+
     def test_the_suggestion_is_the_grammars_reading_of_the_plans_wording(self):
         request = "Codex in a split on the right, please."
         self.assertFalse(contract.exact_calls(request))
@@ -650,7 +676,6 @@ class BuiltRules(unittest.TestCase):
             'From pane 4, tell pane 9 "lint only"': "unsaid",         # a sender is no part of a plan
             'Tell the reviewer in pane 4: "lint only"': "unnamed",    # an agent by its role
             "Start codex in ./quill-moss. Step 2: wait for it": "unsaid",   # a step's label, not a task
-            'Tell the codex in the pane on the left: "go"': "unsaid",      # a pane with no number
             "As soon as pane 8 errors out, send it: stop the sweep": "not now",
             'I just started codex in ./quill-moss, tell it "go"': "not now",   # a past start is no start
             "Start codex in ./quill-moss. Model: opus.": "unsaid",       # a field label, not a text

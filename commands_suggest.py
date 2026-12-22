@@ -433,6 +433,16 @@ def refusal(request, calls):
     return None
 
 
+_ROOT = re.compile(r"\b(?:project|repo(?:sitory)?|workspace)(?:['’]s)?\s+root\b"
+                   r"|\b(?:at|in|inside|under|from|within)\s+(?:the\s+)?root\s+(?:directory\s+)?of\b", re.I)
+_ANCHOR = re.compile(r"\b(?:(?:left|right)\s+of|above|below|under(?:neath)?|beneath)\s+"
+                     r"(?:the\s+)?(?:active|current|focused)\s+pane\b", re.I)
+_EXISTING = re.compile(
+    r"\b(?:in|into|inside|using|within)\s+(?:the|this|that|my|our|its)\s+(?:pane|tab|window)\b"
+    r"|\b(?:(?:the|this|that|my|our|its)\s+(?:left|right|top|bottom|upper|lower|other)"
+    r"|current|existing|active|focused|same)\s+(?:pane|tab|window)\b", re.I)
+
+
 def possible(request):
     """Whether any plan could be suggested for the request: the grammar does
     not read it, it names an agent, an application or a pane, and it is a
@@ -446,6 +456,11 @@ def possible(request):
         return False
     paths, _texts, _models, masked, plain = spans(request)
     if _incomplete_pane(masked):
+        return False
+    # A caller's directory need not be a project root. A new split is
+    # never an existing pane. Neither distinction survives a rewrite to
+    # the five tools. The scanner has already hidden literal messages.
+    if _ROOT.search(masked) or _EXISTING.search(_ANCHOR.sub(" ", masked)):
         return False
     agents, apps, _directions = _named(paths, plain)
     named = agents or apps or targets(request)       # a pane names a session too
