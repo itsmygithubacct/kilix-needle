@@ -42,7 +42,10 @@ puts the command on your PATH. Some requests:
 
 ```sh
 kilix-needle is docker running  # no job named: routed to the system job
-kilix-needle ask --plan "open the pdf viewer"   # the route, then the apps plan
+kilix-needle ask --plan "open the pdf viewer"
+kilix-needle ask "show pane 40 details"
+kilix-needle ask 'open "Report 2.pdf" in kilix-pdf'
+kilix-needle ask 'start codex here in a new pane below'
 kilix-needle split right
 kilix-needle close tab 2 and go to tab 1
 kilix-needle make it a grid
@@ -100,9 +103,30 @@ in [docs/workflows.md](docs/workflows.md).
 | `windows` | `kilix-needle windows REQUEST` | Experimental Windows actions ([Windows actions](docs/windows.md)) |
 | MCP | `kilix-needle mcp` | The same jobs as MCP tools ([agent harnesses](#agent-harnesses)) |
 
-`--dry-run` resolves a request and runs nothing; `--yes` answers a
-confirmation in advance, but only for a plain instruction. Every job and its
-proposer are listed in [docs/jobs.md](docs/jobs.md).
+### What runs without a question
+
+For a person using Ask or the routed CLI, the grammar must read the
+entire request and resolve a single action. A list can return several rows.
+
+| What you request | Default |
+| --- | --- |
+| Read a list, file or status | Read it once |
+| Open one installed app, a PDF, a blank pane or a tab | Open it after checks |
+| Focus, arrange, resize or rename | Apply to the verified pane or tab |
+| Start one ordinary agent, wait or send an explicit message | Check the directory or live session first |
+| Close, type into a shell, run a program, change settings, grant trust or possibly install | Ask first |
+| Several operations or a model-only proposal | Review the plan first |
+| Missing target, conflicting instructions or uncertain routing | Stop or ask for a more specific request |
+
+Use `--plan`, `--preview` or `--dry-run` to inspect a request. You can
+also say `preview: close tab 2`. Set `KILIX_ASK_CONFIRM=always` to ask on
+each human request, including reads. An unknown setting also asks.
+`--yes` gives advance consent only for eligible instructions. It cannot
+authorize a possible installation, an unresolved target or an unsure route.
+Results include a way to reverse a change when one is known.
+
+The [jobs guide](docs/jobs.md) lists the individual tools. The MCP plan
+and act calls keep their existing authorization rules.
 
 ### Paths and placement in Ask commands
 
@@ -136,8 +160,7 @@ left in ~/proj`) are not placements, and such requests are refused.
 At most four ordered command actions are admitted together. Host checks run
 for the complete batch before it starts. Ask checks a newly opened agent
 for up to 15 seconds. A pending launch pauses later actions. Check the
-named pane for sign-in or folder trust prompts. To run a plan, confirm it
-or supply `--yes`.
+named pane for sign-in or folder trust prompts. A batch needs confirmation.
 Reuse the returned operation ID to check an incomplete operation without
 launching another copy or sending a message twice. A submitted message is
 reported as submitted; it does not imply the recipient completed the task.
@@ -272,8 +295,14 @@ The MCP tools are `kilix_agents_plan` and `kilix_agents_act`. The plan tool
 and CLI `--dry-run` resolve the request without performing its actions.
 The job exposes `agent`, `subagent`, `wait` and `tell`.
 
-**Consent and checks.** An admitted agents request is itself permission to
-run; it needs neither a second confirmation nor `--yes` or `confirm_risky`.
+**Consent and checks.** For an ordinary start use `kilix-needle ask` or
+the routed CLI. The checked launcher leaves folder trust to the user.
+The explicit `agents` job uses a different launcher that grants folder
+trust and requests approval bypass. For people, it shows those effects
+and waits for a yes. A resume, a fresh subagent or a batch also waits.
+An exact wait or message to one verified session runs directly.
+For MCP and `--agent`, an admitted agents request keeps its original
+authorization and needs no extra `confirm_risky` argument.
 The checks require every proposed action and argument to match the request,
 including the directory, client, model, resume target and exact message or
 task text. If any part is refused, nothing runs. Actions execute in order

@@ -22,7 +22,7 @@ kilix-needle apps "show memory usage"
 The [exact controls](apps-controls.md) are checked before anything else.
 - **Shape:** each needs one complete command, with typed and bounded arguments
   (`app_controls.parse`).
-- **Confirmation:** changes require it; status queries don't.
+- Changes need confirmation. Status queries run immediately by default.
 - **Dependencies:** they don't install any audio, voice or media dependencies.
 - **Answers:** anything they don't recognise goes to the apps grammar below.
 

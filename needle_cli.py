@@ -24,11 +24,11 @@ nothing, so a `--dry-run` first only adds a call; a refused record carries
 pane commands need no model: "close pane 70", "run 'make' in the pane titled
 build", "split right and run htop", "go to tab 2".
 
-Each request's calls pass the checks in `actions`, resolve against a fresh
-`kilix @ ls`, and are printed before anything runs. Opening, focusing,
-arranging, renaming and resizing run straight away. Closing, typing into a
-pane and starting a program wait for `y`; `--yes` answers that for scripts and
-agents, but never overrides a refusal.
+An exact human request to open a blank pane or tab, focus, arrange, rename or
+resize runs after target checks. Closing, typing into a pane and starting a
+program require confirmation. Set KILIX_ASK_CONFIRM=always to review every
+human request. Use --preview or --plan to inspect without acting. Advance
+consent with --yes never overrides a refusal.
 """
 from __future__ import annotations
 
@@ -1171,8 +1171,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--baseline", action="store_true",
                             help="use only the explicit grammar and disable model fallback")
     if job == "agents":
-        parser.description = ("Launch coding sessions, wait or send messages. Explicit subagents "
-                              "use tb-agent --new and bypass approval and trust prompts.")
+        parser.description = ("Launch coding sessions, wait or send messages. People must confirm "
+                              "launches here because they request trust and approval bypass. "
+                              "Use 'kilix-needle ask' for an ordinary checked start.")
     if job == "system":
         parser.description = "Read-only Linux diagnostics: resources, processes, services, journal and installed packages."
         parser.add_argument("--suggest", action="store_true",

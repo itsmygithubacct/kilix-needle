@@ -1,17 +1,16 @@
-"""Route a plain request to the job that answers it, then run that job unchanged.
+"""Read a plain request with the command grammar or route it to a job.
 
     kilix-needle ask [--plan] [--json] [--explain] [--job JOB] [--agent] [--yes] REQUEST
     kilix-needle ask --interactive [--hold] [--] REQUEST
 
-The router (router.py) reads the request text only. Stage 0 and stage 1 routes
-run the chosen job exactly as its own command or MCP tool would, with that job's
-own checks and consent. Below the router's threshold, stage 2 asks the candidate
-jobs' plans, which run nothing: when exactly one admits the request, its plan is
-shown, but an unsure route never acts. Otherwise the answer is a clarification
-naming each candidate job with one accepted phrasing. Two jobs' work in one
-request runs nothing and asks for two requests. The one exception is the
-no-verb CLI default (`default="panes"`): at stage 2, when only the panes plan
-admits the request, the panes job answers as it did before routing.
+One exact read, installed app, PDF, blank pane or tab, focus, layout, resize,
+rename, ordinary agent start or explicit message to one verified session can
+run immediately. Close, shell input, program starts, settings changes, possible
+installs and batches require consent. Use KILIX_ASK_CONFIRM=always to review
+every human request. A plan or preview never authorizes an action.
+
+The router reads the request text only. When unsure, it shows the one
+admitted plan or asks for a clearer request. An unsure human route never acts.
 
 A clarification writes each accepted phrasing as `JOB: PHRASE`. A request that
 opens with a runnable job's label names its job, as --job does: the words after
@@ -21,8 +20,8 @@ Jobs that need arguments a sentence cannot carry (tmux: a socket; logs: a file o
 session) and the opt-in pty and desktop tools are named, never run, so routing
 grants no access their own entry points do not.
 
---interactive (the `kilix ask` launcher verb, the Run dialog, voice) shows the
-route and the plan and acts only on an explicit yes, for every act. Exit status:
+--interactive (the `kilix ask` launcher verb, Run dialog and voice) shows
+the result or asks for consent on a checked plan. Exit codes are
 0 when done or nothing to do, 3 when no job takes the request and nothing was
 offered (the route is none, or unsure with no job's plan admitting it), 1 when
 refused, declined, or otherwise not run, 2 on a usage error. --yes without
@@ -107,7 +106,7 @@ class Jobs:
                         'note': 'the complete command does not belong to the selected job'}
             return self.commands.run(request, dry_run=dry_run, assume_yes=assume_yes,
                                      confirm=self.confirm, human=not self.agent)
-        # The agents job's consent is the request itself; no yes widens it.
+        # Advance consent cannot stand in for an elevated launch review.
         options = needle_cli.Options(dry_run=dry_run,
                                      assume_yes=assume_yes and not dry_run and job != "agents",
                                      agent=self.agent, under_overlay=self.under_overlay,
@@ -611,7 +610,7 @@ def main(argv=None) -> int:
                              "never overrides a refusal or an unsure route")
     parser.add_argument("--agent", action="store_true", help="called by an agent: never prompts")
     parser.add_argument("--interactive", action="store_true",
-                        help="show the route and plan, then ask before acting")
+                        help="show the result or review a plan that needs consent")
     parser.add_argument("--hold", action="store_true",
                         help="with --interactive: wait for Enter before exiting")
     parser.add_argument("--under-overlay", action="store_true", help=argparse.SUPPRESS)

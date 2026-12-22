@@ -2,14 +2,15 @@
 
 Reference for [kilix-needle](../README.md).
 
-This table predates routing: a request with no job named is now routed (see
-[routing](routing.md)), and `kilix-needle panes REQUEST` names the panes job.
+The [router](routing.md) handles requests with no job named. Human Ask and
+the routed CLI first try [shared commands](ask-commands.md), including
+ordinary agent starts that leave folder trust to the user.
 
 Requests are grouped into these jobs:
 
 | Job | CLI | Scope |
 | --- | --- | --- |
-| `panes` (default) | `kilix-needle REQUEST` | Kilix panes and tabs |
+| `panes` | `kilix-needle panes REQUEST` | Kilix panes and tabs |
 | `apps` | `kilix-needle apps REQUEST` | Apps, games and settings; exact audio, music, voice, text-size and status controls |
 | `agents` | `kilix-needle agents REQUEST` | Launch, resume, wait for and message coding-agent sessions |
 | `files` | `kilix-needle files REQUEST` | Read-only file search, listings and previews in a named scope |
@@ -28,9 +29,9 @@ The checks decide; a proposer that invents a call gets it refused.
 
 | Job | Proposer in use | Why |
 | --- | --- | --- |
-| `panes` | the tuned Needle 2 model qat-6, over five tools that expand to 14 actions | Commands, titles and sizes are free-form, so a model has to propose them |
+| `panes` | Inventory and exact pane grammar first. The dedicated job can fall back to a local model. | An exact reading avoids inference and preserves the target. Model-only proposals need human review. |
 | `apps` | no model: `apps.propose` offers every call the checks can read, and the exact controls come first | Every argument is from a closed list, so the checks can read all of it and no model can beat them (held-out v4: grammar 111/146, tuned model 93) |
-| `agents` | the tuned model agents-qat-1; the checks' clause reading must equal the calls | The request is the consent to launch, so the reading must be exact |
+| `agents` | Exact calls first. Every proposal must match the checked clauses. | The dedicated launcher requests elevated permissions. It waits for human consent. |
 | `files` | the grammar; a trained research model was not promoted | Scopes and filters must be exact; the model refused too rarely (4/40) |
 | `system` | the grammar first, then a tuned normalizer that only *proposes* for unfamiliar wording | The grammar is exact but narrow; model proposals never collect on their own |
 | logs | a baseline reader, no model | It reads, it doesn't act |

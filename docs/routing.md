@@ -4,10 +4,18 @@ Reference for [kilix-needle](../README.md).
 
 ## Routing: one entry point
 
-`kilix-needle ask "<request>"`, the no-verb default, and the MCP pair
-`kilix_ask_plan` / `kilix_ask_act` choose the job for a plain request. The chosen
-job then runs exactly as its own command would, with its own checks, consent and
-history entry. That entry gains a `route` block.
+For a person, Ask and the no-verb CLI first try the
+[shared commands](ask-commands.md). They cover checked launches, opening
+PDFs, waiting and messaging. A failure to verify a host or target stops
+that command. Other requests use the jobs below. The MCP pair
+`kilix_ask_plan` / `kilix_ask_act` retains its separate plan and act contract.
+Routed history entries include a `route` block.
+
+Complete pane and tab inventory requests such as `show tabs` or
+`show pane 40 details` go to the Kilix snapshot reader. A list of
+sessions, windows and panes names the tmux job, which requires the user
+to supply a socket. An unqualified `list sessions` offers both the PTY
+and tmux commands.
 
 1. **Exact claims.** If exactly one job's grammar reads the whole request, it goes
    there, unless the classifier is sure of a different job. An apps reading that
@@ -45,19 +53,21 @@ never runs the others:
   names the **windows** job instead.
 A routed request is never granted access that a job's own entry point would not give.
 
-The no-verb default always meant the panes job. A sure route sends the request
-elsewhere. When the router is unsure and only the panes job's plan admits the
-request, the panes job answers it as before. A clarification, two jobs' work or
-a router failure runs nothing; the answer names `kilix-needle panes "<request>"`,
-which sends it to the panes job explicitly. `--job JOB` skips routing.
+When the router is unsure, a person sees a plan or a clarification even
+with `--yes`. The no-verb `--agent` interface keeps its compatibility
+fallback to panes when that job alone admits a request. To name the job
+yourself, use `kilix-needle panes "<request>"` or `kilix-needle ask --job JOB`.
 
 ```sh
 kilix-needle ask --explain "show me htop so I can check the cpu"   # ranking and features
 kilix-needle ask --interactive "close the logs pane"   # route, plan, then "Do it? [y/N]"
 ```
 
-`--interactive` is what `kilix ask` runs. It acts only on an explicit yes, for
-every act, and never offers one for an unsure route.
+`--interactive` is what `kilix ask` runs. A single fully checked action
+can run immediately under the [human consent rules](../README.md#what-runs-without-a-question).
+For other admitted plans it shows what would happen and waits for a yes.
+An unsure route never offers to act. Set `KILIX_ASK_CONFIRM=always` to
+review each plan. A changed target or effect invalidates the review.
 
 Use `--plan`, `--preview` or `--dry-run` to inspect a request. In the launcher,
 `preview: close tab 2`, `plan: open calculator` and `split right, preview only`
