@@ -1,0 +1,82 @@
+"""Whole-phrase navigation, layout and single-target changes."""
+import unittest
+from unittest.mock import Mock
+
+from support import FakeKilix, desktop
+from actions import Action, interpret
+import needle_cli
+import panes_exact
+import router
+
+
+class PanePhrases(unittest.TestCase):
+    def test_checked_arguments_and_targets(self):
+        examples = {
+            "new tab": ("open_tab", {}),
+            "split left and run zsh": ("open_pane", {"side": "left", "program": "zsh"}),
+            "open a new tab, please": ("open_tab", {}),
+            'create a blank tab named "Part 2"': ("open_tab", {"name": "Part 2"}),
+            "add another terminal pane": ("open_pane", {}),
+            "new pane titled Thanks": ("open_pane", {"name": "Thanks"}),
+            "open a pane called left": ("open_pane", {"name": "left"}),
+            "make this pane wider by 5": ("resize_pane", {"direction": "wider", "amount": 5}),
+            "resize current pane taller": ("resize_pane", {"direction": "taller", "amount": 2}),
+            "make pane id 81 shorter by 1 row":
+                ("resize_pane", {"pane": "id:81", "direction": "shorter", "amount": 1}),
+            "rename this pane to Beta": ("rename_pane", {"pane": "current", "name": "Beta"}),
+            "retitle pane id 99 as 'tab 2'": ("rename_pane", {"pane": "id:99", "name": "tab 2"}),
+            'rename this tab to "tab 2"': ("rename_tab", {"name": "tab 2"}),
+            "rename tab 3 to Test": ("rename_tab", {"tab": "3", "name": "Test"}),
+            "rename the tab containing pane 81 to Ash":
+                ("rename_tab", {"tab": "pane:81", "name": "Ash"}),
+            "rename tab id 32 to Now": ("rename_tab", {"tab": "id:32", "name": "Now"}),
+            "make it a grid": ("arrange_panes", {"layout": "grid"}),
+            "arrange the panes in a grid": ("arrange_panes", {"layout": "grid"}),
+            "stack the panes": ("arrange_panes", {"layout": "stack"}),
+            "set the pane layout to splits": ("arrange_panes", {"layout": "splits"}),
+            "switch to the tall layout": ("arrange_panes", {"layout": "tall"}),
+            "focus tab 2": ("go_to_tab", {"tab": "2"}),
+            "jump to the tab named 'first'": ("go_to_tab", {"tab": "name:first"}),
+            "go to tab called 'Stage Two'": ("go_to_tab", {"tab": "name:stage two"}),
+            "take me to pane id 414": ("go_to_pane", {"pane": "id:414"}),
+            "focus pane #101": ("go_to_pane", {"pane": "id:101"}),
+        }
+        for text, (kind, args) in examples.items():
+            with self.subTest(text=text):
+                calls, canonical = panes_exact.admitted(text)
+                self.assertEqual(interpret(canonical, calls), [Action(kind, args)])
+                self.assertIn("panes", router.claims(text))
+                self.assertIsNone(panes_exact.admitted(text + " when the tests pass"))
+                self.assertIsNone(panes_exact.admitted("do not " + text))
+
+    def test_no_partial_readings(self):
+        for text in (
+            "new tab and split below", "open pane right and open another one",
+            "open a pane to the left and split", "open pane right or above",
+            "add a tab unless it exists", "open a pane in tab 2", "new tab named tab",
+            'open a tab called " untrimmed "', "rename this tab to Work In Progress",
+            "rename this tab to --help", "make pane 99 shorter by 3 columns",
+            "make pane 99 wider by 3 rows", "make this pane wider by 0",
+            "make this pane wider by 51", "make this pane wider by 3%",
+            "rename pane 9 to H and tab 8 to Y", "retitle the other tab as Work",
+            "grid all windows", "use the tall layout in tab 7", "stack the panes and shut down",
+            "go to tab named", "go to tab 3 in a different window", "focus pane 20, not 21",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(panes_exact.admitted(text))
+
+    def test_resize_checks_both_identifiers_before_acting(self):
+        data = desktop()
+        data[0]["tabs"][1]["windows"][0]["columns"] = 80
+        with FakeKilix(data) as fake:
+            engine = Mock()
+            for title, status in (("Editor", 0), ("htop", 1), ("edit", 1)):
+                with self.subTest(title=title):
+                    result = needle_cli.run_request(
+                        engine, f'make pane 200, titled "{title}", wider by 3 cells',
+                        needle_cli.Options(dry_run=status == 0, assume_yes=True))
+                    self.assertEqual(result["status"], status)
+                    if status:
+                        self.assertIn("title", result["items"][0]["reason"])
+            engine.complete.assert_not_called()
+            self.assertEqual(fake.calls(), [])

@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import re
 
-from actions import _SHELL_ARGUMENT, TARGET_COURTESIES, Action, interpret, normalize
+from actions import (DIRECTIONS, LAYOUTS, TARGET_COURTESIES, _SHELL_ARGUMENT,
+                     Action, interpret, normalize)
 
 _HEAD = re.compile(r"^(?:(?:please|pls|kindly|ok|okay|just|can you|could you|would you)[\s,]+)+", re.I)
 _TAIL = re.compile(r"(?:[\s,]+(?:please|pls|thanks|thank you|now))*[\s.!]*$", re.I)
@@ -88,8 +89,7 @@ _TYPE = (r"(?:type\s+and\s+press\s+enter\s+on:|"
 _ENTER = (r"(?:\s+at\s+(?:the|its)\s+(?:shell\s+)?prompt)?"
           r"(?:,?\s+(?:and\s+)?(?:then\s+)?(?:press|hit)\s+(?:enter|return))?")
 _SIDE = r"(?P<side>right|left|below|above|down|up)"
-_SHELLS = {"bash", "sh", "zsh", "fish", "dash", "shell", "a shell", "the shell", "a new shell",
-           "a terminal", "terminal"}
+_SHELLS = {"shell", "a shell", "the shell", "a new shell", "a terminal", "terminal"}
 _FORMS = (
     ("close_pane", re.compile(rf"(?:close|kill)\s+{_pane()}", re.I)),
     ("go_to_pane", re.compile(rf"(?:go\s+to|focus|switch\s+to)\s+(?P<target>{_pane()})", re.I)),
@@ -105,7 +105,6 @@ _FORMS = (
         rf"(?:(?:,?\s+and\s+(?:run|start)|[.;]\s+it\s+should\s+run|,?\s+running|\s+with)\s+"
         rf"(?P<prog>'[^'\n]+'|`[^`\n]+`|[\w.+-]+(?:\s+[\w.+-]+)?)(?:\s+in\s+(?:it|the\s+new\s+pane))?)?", re.I)),
     ("close_tab", re.compile(r"close\s+tab\s+(?P<tab>[0-9]{1,2})", re.I)),
-    ("go_to_tab", re.compile(r"(?:go\s+to|switch\s+to)\s+tab\s+(?P<tab>[0-9]{1,2})", re.I)),
 )
 _SIDES = {"down": "below", "up": "above"}
 
@@ -175,6 +174,80 @@ def missing_command(request: str) -> bool:
     return any(form.fullmatch(text) for form in _MISSING_COMMAND)
 
 
+# Whole sentences for the actions that need no program or shell input. A
+# title is either one token after a naming word or one delimited literal.
+_HERE_UNIT = r"(?:(?:this|(?:the\s+)?(?:current|active|focused))\s+)?"
+_TITLE = _NAME.format(g="title")
+_NEW = re.compile(
+    r"(?:(?:open|create|add|make|start|spawn)\s+(?:(?:a|one|another)\s+)?(?:new\s+)?|new\s+)"
+    r"(?:(?:empty|blank|plain)\s+)?(?:(?:shell|terminal)\s+)?(?P<unit>pane|tab)"
+    rf"(?:\s+(?:named|called|titled|labelled|labeled)\s+{_TITLE})?", re.I)
+_RENAME = re.compile(
+    rf"(?:rename|retitle|relabel)\s+(?P<target>{_HERE_UNIT}(?:pane|tab)|"
+    r"(?:the\s+)?(?:pane\s+(?:id\s+)?[0-9]{1,6}|tab\s+(?:[0-9]{1,2}|id\s+[0-9]{1,6}|"
+    r"containing\s+pane\s+[0-9]{1,6})))"
+    rf"\s+(?:to|as)\s+{_TITLE}", re.I)
+_LAYOUT = "|".join(LAYOUTS)
+_ARRANGE = re.compile(
+    rf"(?:(?:arrange|lay\s+out)\s+(?:the\s+)?panes\s+(?:in|as|into)|"
+    rf"make\s+it|(?:set|change|switch)\s+(?:the\s+)?(?:pane\s+)?layout\s+to)"
+    rf"\s+(?:(?:a|the)\s+)?({_LAYOUT})(?:\s+layout)?|"
+    rf"(?:use|switch\s+to)\s+(?:the\s+)?({_LAYOUT})\s+layout|"
+    r"(stack)\s+(?:the\s+)?panes", re.I)
+_RESIZE = re.compile(
+    rf"(?:make|resize)\s+(?:{_HERE_UNIT}pane|(?:the\s+)?pane\s+(?:id\s+)?(?P<id>[0-9]{{1,6}})"
+    rf"(?:,\s*(?:titled|named)\s+{_TITLE},)?)\s+"
+    rf"(?P<direction>{'|'.join(DIRECTIONS)})"
+    r"(?:\s+by\s+(?P<amount>[0-9]{1,2})(?:\s+(?:cells?|columns?|rows?|lines?))?)?", re.I)
+_FOCUS = r"(?:focus|go\s+to|switch\s+to|jump\s+to|take\s+me\s+to)\s+(?:the\s+)?"
+_TAB_FOCUS = re.compile(_FOCUS + r"tab\s+([0-9]{1,2})", re.I)
+_PANE_ID = re.compile(_FOCUS + r"pane\s+(?:id\s+|#)([0-9]{1,6})", re.I)
+_TAB_TITLE = re.compile(_FOCUS + rf"tab\s+(?:named|called|titled)\s+{_TITLE}", re.I)
+
+
+def _title(match):
+    return _first(match.groupdict(), "titleq", "titles", "titleb", "titlew")
+
+
+def _simple(text):
+    if match := _NEW.fullmatch(text):
+        unit = match["unit"].lower()
+        title = _title(match)
+        args = {"name": title} if title else {}
+        return [{"name": "open_" + unit, "arguments": args}], text
+    if match := _RENAME.fullmatch(text):
+        title = _title(match)
+        target = match["target"]
+        unit = re.search(r"\b(pane|tab)\b", target, re.I)[1].lower()
+        args = {"name": title}
+        if unit == "pane" and (ident := re.search(r"[0-9]+$", target)):
+            args["pane"] = ident[0]
+            text = text[:match.start("target")] + f"pane {ident[0]}" + text[match.end("target"):]
+        return [{"name": "rename_" + unit, "arguments": args}], text
+    if match := _RESIZE.fullmatch(text):
+        args = {"direction": match["direction"].lower()}
+        if match["id"]:
+            args["pane"] = match["id"]
+        if match["amount"]:
+            args["amount"] = int(match["amount"])
+        return [{"name": "resize_pane", "arguments": args}], text
+    if match := _ARRANGE.fullmatch(text):
+        layout = next(x for x in match.groups() if x).lower()
+        return [{"name": "arrange_panes", "arguments": {"layout": layout}}], text
+    if match := _PANE_ID.fullmatch(text):
+        return [{"name": "go_to_pane", "arguments": {"pane": match[1]}}], f"go to pane {match[1]}"
+    if match := _TAB_FOCUS.fullmatch(text):
+        return [{"name": "go_to_tab", "arguments": {"tab": match[1]}}], f"go to tab {match[1]}"
+    if match := _TAB_TITLE.fullmatch(text):
+        title = _title(match)
+        calls = [{"name": "go_to_tab", "arguments": {"tab": title}}]
+        canonical = f"go to the tab named {_quote(title) if ' ' in title else title}"
+        checked = interpret(canonical, calls)
+        if checked == [Action("go_to_tab", {"tab": "name:" + title.casefold()})]:
+            return calls, canonical
+    return None
+
+
 def read(request: str) -> tuple[list, str] | None:
     """The one call an exact pane command states, and the canonical sentence it
     was read as, or None. The fullmatch allows only fixed filler around the
@@ -183,6 +256,11 @@ def read(request: str) -> tuple[list, str] | None:
         return None
     text = _HEAD.sub("", normalize(request).strip())
     stripped = _TAIL.sub("", text)
+    # Try the full ending before stripping a title like "thanks" or "now".
+    if "\n" not in text and "\r" not in text:
+        simple = _simple(text.rstrip(" .!")) or _simple(stripped)
+        if simple is not None:
+            return simple
     # In "pane named thanks", the final word is the supplied title.
     if re.search(r"\bpane\s+(?:titled|named|called|labell?ed)$", stripped, re.I):
         text = text.rstrip(" .!")
@@ -191,19 +269,6 @@ def read(request: str) -> tuple[list, str] | None:
     found = _FIND_THEN.fullmatch(text)
     if found:
         text = f"{found['verb']} {found['pane']}"
-    mutation = re.fullmatch(
-        r"(?:make|resize)\s+(?:the\s+)?pane\s+(?:id\s+)?([0-9]{1,6})"
-        r"(?:,\s*(?:titled|named)\s+(?:[\w.+@:-]+|\"[^\"\n]+\"|'[^'\n]+'),)?\s+"
-        r"(wider|narrower|taller|shorter)\s+by\s+([0-9]{1,2})(?:\s+cells)?", text, re.I)
-    if mutation:
-        ident, direction, amount = mutation.groups()
-        return [{"name": "resize_pane", "arguments": {
-            "pane": ident, "direction": direction.lower(), "amount": int(amount)}}], text
-    mutation = re.fullmatch(
-        r"rename\s+(?:the\s+)?tab\s+(?:id\s+([0-9]{1,6})|containing\s+pane\s+([0-9]{1,6}))"
-        r"\s+to\s+([\w.+@:-]+)", text, re.I)
-    if mutation:
-        return [{"name": "rename_tab", "arguments": {"name": mutation[3]}}], text
     for kind, form in _FORMS:
         m = form.fullmatch(text)
         if not m:
@@ -211,9 +276,8 @@ def read(request: str) -> tuple[list, str] | None:
         found = m.groupdict()
         if kind == "go_to_pane":
             return _navigation_target(m)
-        if kind in ("close_tab", "go_to_tab"):
-            verb = "close" if kind == "close_tab" else "go to"
-            return [{"name": kind, "arguments": {"tab": found["tab"]}}], f"{verb} tab {found['tab']}"
+        if kind == "close_tab":
+            return [{"name": kind, "arguments": {"tab": found["tab"]}}], f"close tab {found['tab']}"
         if kind == "open_pane":
             args = {"side": _SIDES.get(found["side"].lower(), found["side"].lower())}
             program = (found.get("prog") or "").strip("'`").strip()
@@ -240,26 +304,22 @@ def read(request: str) -> tuple[list, str] | None:
     return _navigation_alias(text) or _relative_navigation(text) or _open_slots(text) or _run_slots(text)
 
 
-# A plain shell pane opened to one side of the calling pane, however an agent
-# words it ("open a new shell pane directly to the right of the pane I am
-# running in", "split the pane I am running in to the right and open a shell in
-# the new pane"): one side word, an opening verb, and only words that name a
-# pane, a shell or the calling pane. A program, another pane's name, a number
-# or any other word leaves the request to the model.
-_OPEN_VERB = re.compile(r"\b(?:open|split|create|add|make|start|spawn)\b")
-_OPEN_SIDE = {"right": "right", "left": "left", "below": "below", "above": "above",
-              "down": "below", "up": "above", "under": "below", "beneath": "below"}
-_OPEN_WORDS = frozenset("""
-open opens opening split splits splitting create add make start spawn new a an another one fresh
-empty plain blank interactive default shell terminal pane panes split window it
-directly immediately just right to on of at side hand the this current my own that which where
-i i'm am you you're are we running working sitting in from and then with inside next please now
-""".split())
-
-
+# Relative splits with a longer description of the anchor. Match phrases
+# in order: an unordered list of allowed words also accepted two openings.
+_CALLER = (r"(?:(?:this|my|(?:the\s+)?current)\s+(?:pane|window|one)|"
+           r"the\s+(?:pane|window)\s+(?:that\s+)?(?:i\s+am|i'm|you\s+are|you're|we\s+are)"
+           r"\s+(?:running|working|sitting)\s+in)")
+_OPEN_SPLIT = re.compile(
+    rf"(?:split(?:\s+(?:{_CALLER}|(?:the\s+)?(?:pane|window)))?|"
+    r"(?:open(?:\s+up)?|create|add|make|start|spawn)\s+(?:(?:a|one|another)\s+)?"
+    r"(?:(?:new|fresh|empty|plain|blank|interactive|default)\s+)?"
+    r"(?:(?:shell|terminal)\s+)?(?:pane|split))"
+    r"\s+(?:(?:directly|immediately|just)\s+)?(?:(?:to|on|at)\s+(?:the\s+)?)?"
+    r"(?P<side>right|left|below|above|down|up|under|beneath)(?:[- ]hand)?(?:\s+side)?"
+    rf"(?:\s+(?:of\s+)?{_CALLER})?", re.I)
 _OPEN_SHELL_SENTENCE = re.compile(
     r"[.;,]?\s*(?:and\s+)?(?:it\s+should\s+(?:run|start|open|have)|(?:then\s+)?(?:run|start|open)|running|with)\s+"
-    r"(?:a\s+|an\s+)?(?:new\s+|plain\s+|interactive\s+)?(?:shell|terminal|bash)"
+    r"(?:a\s+|an\s+)?(?:new\s+|plain\s+|interactive\s+)?(?:shell|terminal)"
     r"(?:\s+(?:there|(?:in|inside)\s+(?:it|the\s+new\s+pane|that\s+pane|the\s+pane)))?\s*[.!]?\s*$", re.I)
 _OPEN_STOP = re.compile(r"[.;,]?\s*(?:and\s+)?then\s+stop\s*[.!]?\s*$", re.I)
 
@@ -268,23 +328,11 @@ def _open_slots(text: str):
     # "... to the right of the pane I am running in. It should run a shell. Then stop."
     for _ in range(3):
         text = _OPEN_STOP.sub("", _OPEN_SHELL_SENTENCE.sub("", text)).strip()
-    low = text.lower()
-    low = re.sub(r"\bi'm\b", "i am", low)
-    low = re.sub(r"\byou're\b", "you are", low)
-    if re.search(r"[0-9\"'`:]|\b(?:not|no|don'?t|never|tab|tabs|run|running\s+(?!in\b)|"
-                 r"with\s+(?!a\b|an\b)|titled|named|called)\b", low):
+    match = _OPEN_SPLIT.fullmatch(text)
+    if not match:
         return None
-    if not _OPEN_VERB.search(low) or not re.search(r"\b(?:pane|shell|terminal|split)\b", low):
-        return None
-    # "open up a new pane": "up" after the verb is a particle, not a side
-    low = re.sub(r"\b(open|start|spin|split|make)\s+up\b", r"\1", low)
-    words = re.findall(r"[a-z][a-z']*", low)
-    sides = {_OPEN_SIDE[w] for w in words if w in _OPEN_SIDE}
-    if len(sides) != 1:
-        return None
-    if any(w not in _OPEN_WORDS and w not in _OPEN_SIDE for w in words):
-        return None
-    side = sides.pop()
+    side = match["side"].lower()
+    side = "below" if side in ("under", "beneath") else _SIDES.get(side, side)
     return [{"name": "open_pane", "arguments": {"side": side}}], f"split {side}"
 
 
@@ -378,5 +426,11 @@ def admitted(request: str) -> tuple[list, str] | None:
     found, canonical = got
     results = interpret(canonical, found)
     if not results or not all(isinstance(r, Action) for r in results):
+        return None
+    # The legacy validator suppresses some phantom model-supplied names.
+    # An explicit literal must reach the controller intact or fail entirely.
+    title = found[0]["arguments"].get("name")
+    if title is not None and (results[0].args.get("name") != title or title.startswith("-")
+                              or title not in request):
         return None
     return found, canonical

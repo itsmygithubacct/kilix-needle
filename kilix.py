@@ -398,7 +398,9 @@ def _resolve(action: Action, tree: Tree) -> Step:
             argv.append(f"--location={_LOCATION[side]}")
         if args.get("name"):
             argv.append(f"--title={args['name']}")
-        words = f"open a pane{' ' + side if side else ''} of {_describe_pane(anchor)}"
+        words = f"open a pane{' ' + side + ' of' if side else ' next to'} {_describe_pane(anchor)}"
+        if args.get("name"):
+            words += f" called {args['name']!r}"
         if args.get("program"):
             argv += ["--", *_program_argv(args["program"])]
             words += f" running {args['program']!r}"
@@ -485,6 +487,9 @@ def _resolve(action: Action, tree: Tree) -> Step:
         return Step(action, f"move {tree.describe_tab(tab)} to position {destination + 1}", commands)
     if kind == "resize_pane":
         window = tree.pane(args.get("pane", "current"))
+        if (action.expected_title is not None
+                and action.expected_title.casefold() != str(window.get("title") or "").casefold()):
+            raise KilixError(f"pane {window['id']} does not have the requested title")
         axis, sign = _RESIZE[args["direction"]]
         return Step(action, f"make {_describe_pane(window)} {args['direction']} "
                             f"by {args['amount']}",

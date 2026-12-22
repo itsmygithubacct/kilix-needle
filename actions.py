@@ -170,6 +170,8 @@ _FILLER = re.compile(r"\b(?:the|this|that|one|pane|panes|tab|tabs|window|on|to|o
 class Action:
     kind: str
     args: dict = field(default_factory=dict)
+    # A second identifier supplied alongside a pane ID must agree at resolution.
+    expected_title: str | None = None
 
     @property
     def risky(self) -> bool:
@@ -258,10 +260,12 @@ def _says_number(n: int, prompt: str) -> bool:
     return any(re.search(rf"(?<![\w-]){form}(?![\w-])", prompt, re.I) for form in forms)
 
 
+_RESIZE_TITLE = re.compile(r'''\b(?:titled|named|called)\s+(?:"[^"\n]*"|'[^'\n]*'|`[^`\n]*`|[\w.+@:-]+)''', re.I)
+
+
 def _resize_amount(direction: str, prompt: str) -> int | None:
     """Read the size-change clause, never a pane ID or a number in its title."""
-    text = re.sub(r'''\b(?:titled|named|called)\s+(?:"[^"\n]*"|'[^'\n]*'|`[^`\n]*`|[\w.+@:-]+)''',
-                  ' ', prompt, flags=re.I)
+    text = _RESIZE_TITLE.sub(' ', prompt)
     words = '|'.join(re.escape(w) for w in sorted(_CARDINALS, key=len, reverse=True))
     number = rf'(?:[+-]?\d+(?:\.\d+)?|{words})'
     values = []
@@ -1677,5 +1681,11 @@ def _admit(name: str, args: dict, prompt: str) -> Action | Refusal:
     target = _mutation_target(name, "pane", args, prompt)
     if isinstance(target, Refusal):
         return target
+    titles = _RESIZE_TITLE.findall(prompt) if target and target.startswith("id:") else []
+    if len(titles) > 1:
+        return Refusal(name, "multiple pane titles for one resize")
+    expected = titles[0].split(None, 1)[1] if titles else None
+    if expected and expected[0] in ("'", '"', "`"):
+        expected = expected[1:-1]
     return Action(name, {"direction": direction, "amount": amount,
-                         **({"pane": target} if target else {})})
+                         **({"pane": target} if target else {})}, expected_title=expected)

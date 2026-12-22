@@ -60,7 +60,7 @@ class LunaWordings(unittest.TestCase):
             f"Type and press Enter: {cmd} in pane titled bench-target": f"run '{cmd}' in the pane titled bench-target",
             f"Run the command {cmd} in the pane titled bench-target in this tab.":
                 f"run '{cmd}' in the pane titled bench-target",
-            "Split right and run bash.": "split right",
+            "Split right and run bash.": "split right and run bash",
             "Open a new pane directly to the right of the pane you are running in. It should run a shell.":
                 "split right",
             "split right and run htop": "split right and run htop",

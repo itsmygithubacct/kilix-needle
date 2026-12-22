@@ -9,14 +9,24 @@ Reference for [kilix-needle](../README.md).
 | split right, open htop in a pane below | open a pane, optionally running a program | straight away; **asks** if it starts a program |
 | new tab, open a tab running btop | open a tab | straight away; **asks** if it starts a program |
 | go to the left pane, next pane | focus a pane | straight away |
-| next tab, go to tab 3, go to the logs tab | focus a tab | straight away |
+| next tab, go to tab 3, focus tab named logs | focus a tab | straight away |
 | make it a grid, stack the panes | change the tab's layout (only layouts enabled in that tab) | straight away |
 | rename this tab to build | set the tab title | straight away |
+| rename pane 200 to "Build log" | set the pane title | straight away |
 | make this pane wider by 10 | resize the pane | straight away |
 | rename tab id 10 to build | rename that stable tab ID | verified receipt |
 | make pane 200 wider by 5 cells | resize that stable pane ID | verified receipt |
 | close this pane, close tab 2 | close a pane or tab | **asks** |
 | run make test in the left pane | type a command and press Enter | **asks** |
+
+Ask reads blank panes and tabs directly, including `new tab named "Build log"`.
+Quote a title containing spaces. `focus pane id 200` and `focus pane 200`
+both select pane 200. `focus tab 2` selects by position. `focus tab named first`
+selects a title. A numbered resize with an extra title requires both to agree.
+Cell counts range from 1 to 50, defaulting to 2. Columns describe width and
+rows describe height. `set the layout to grid` changes the calling tab.
+Asking for a particular shell, for example `split right and run bash`,
+starts a program and needs confirmation.
 
 "This pane" and "this tab" mean the pane kilix-needle was started from, not
 whichever tab is on screen. If a harness strips `KITTY_WINDOW_ID`, the pane
