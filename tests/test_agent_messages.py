@@ -296,6 +296,20 @@ class Messages(unittest.TestCase):
         self.assertIn('control', self.refused('agents_act', 'tell pane 7: go\nplease'))
         self.assertIn('2048', self.refused('agents_act', 'tell pane 7: ' + 'x' * 2048))
 
+    def test_oversize_later_prompt_stops_the_whole_request_before_the_first_launch(self):
+        request = 'start codex in /work and grok in /other: ' + 'é' * 513
+        calls = agents.grammar_proposal(request)
+        self.assertEqual(len(calls), 2)
+        with patch.object(host, 'perform', side_effect=AssertionError('started a partial batch')):
+            for tool in ('agents_plan', 'agents_act', 'ask_plan', 'ask_act'):
+                with self.subTest(tool=tool):
+                    reason = self.refused(tool, request)
+                    self.assertIn('launch prompt', reason)
+                    self.assertIn('1024 bytes', reason)
+        self.assertIsNone(agents.exact_calls(request))
+        for result in agents.interpret(request, calls):
+            self.assertIsInstance(result, agents.Refusal)
+
 
 if __name__ == '__main__':
     unittest.main()

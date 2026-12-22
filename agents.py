@@ -1001,6 +1001,9 @@ def _match(call: dict, want: Want, dirs) -> tuple[Action | None, str]:
         prompt, why = payload("prompt")
         if prompt is False:
             return None, why
+        # Check the entire plan before an earlier clause can launch a pane.
+        if prompt is not None and len(prompt.encode()) > 1024:
+            return None, payload_limit("launch prompt")
         for key in ("resume", "model"):
             wanted, value = want.get(key), args.get(key)
             if key == "resume" and isinstance(value, str):
