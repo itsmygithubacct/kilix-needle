@@ -22,7 +22,7 @@ import time
 from . import facts, query
 from .normalize import stable_id
 from .schema import RECORD_SCHEMA
-from .sources import (SourceError, _accept_identity, _header_identity, _identity, _open_bound,
+from .sources import (SourceError, _accept_identity, _adapt_record, _header_identity, _identity, _open_bound,
                       _readers, _records_path, read_source)
 
 MAX_ROW_BYTES = 64 * 1024 * 1024
@@ -122,7 +122,7 @@ class Library:
         self.inventory = inventory_module()
         adapter = _records_path()
         self.adapter = _readers(adapter)
-        self.parser = "library-2:" + hashlib.sha256(adapter.read_bytes()).hexdigest() + ":" + facts.VERSION
+        self.parser = "library-3:" + hashlib.sha256(adapter.read_bytes()).hexdigest() + ":" + facts.VERSION
         names = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master")}
         required = {"log_inventory", "log_progress", "log_search", "log_records_insert", "log_records_delete", "log_records_update"}
         if required <= names:
@@ -326,6 +326,8 @@ class Library:
                         if snap["coverage"].get("unlisted_gaps"):
                             coverage["unlisted_gaps"] = snap["coverage"]["unlisted_gaps"]
                         coverage["excluded"] = list(snap["coverage"].get("excluded", []))
+                        if snap["coverage"].get("skipped_records"):
+                            coverage["skipped_records"] = dict(snap["coverage"]["skipped_records"])
                         lineage.update(snap["coverage"].get("inherited_session_ids", []))
                     if not append:
                         if old:
@@ -452,7 +454,7 @@ class Library:
                                 not _accept_identity(source["provider"], row, lineage)):
                             gap("session_conflict", size, "session identity differs from source header; remaining rows omitted")
                             break
-                        adapted = self.adapter(source["provider"], row)
+                        adapted = _adapt_record(self.adapter, source["provider"], row, coverage)
                     for category in adapted["excluded"]:
                         if category not in coverage["excluded"]:
                             coverage["excluded"].append(category)

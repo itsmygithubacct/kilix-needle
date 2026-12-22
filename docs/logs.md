@@ -77,6 +77,11 @@ Choose an event and pass its `event_id` to `source` without the session or
 file selector. If you select a session, you can omit `provider` to use the
 recording's provider. An explicit, conflicting provider stops the read.
 
+The reader reports skipped `api-request-route` metadata by type and count
+in `coverage.skipped_records`. That bookkeeping alone leaves a read complete.
+Unknown conversation rows, malformed input and conflicting session identities
+still produce partial coverage with an error and byte ranges.
+
 Raw pane recordings with terminal controls use the pinned
 `kilix-transcript-clean` screen replayer. Replayed lines span the recorded
 snapshot and carry `origin.replay`; they do not have exact single-line byte

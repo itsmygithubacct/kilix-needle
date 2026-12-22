@@ -62,6 +62,21 @@ def _readers(adapter: Path | None = None):
         raise SourceError("adapter_unavailable", "pinned kilix_rollout.records is unavailable") from exc
 
 
+def _adapt_record(adapter, provider: str, row: dict, coverage: dict) -> dict:
+    """Account for routing metadata the pinned reader does not recognize.
+
+    Only this top-level bookkeeping type is known to be safe to skip.
+    Unknown message variants and malformed rows still produce coverage gaps.
+    """
+    kind = row.get("type")
+    if (provider == "claude" and kind == "api-request-route"
+            and not row.keys() & {"message", "messages", "role", "content", "text", "tool_use", "tool_result"}):
+        counts = coverage.setdefault("skipped_records", {})
+        counts[kind] = counts.get(kind, 0) + 1
+        return {"records": [], "excluded": [kind], "errors": []}
+    return adapter(provider, row)
+
+
 _REPLAY_MODULE = "_needle_pinned_transcript_clean"
 
 
@@ -486,7 +501,7 @@ def _read_source_once(path: str, provider: str, *, max_bytes: int = DEFAULT_MAX_
                         sequence = 0
                     source["session_id"] = identity
                 try:
-                    adapted = adapt_record(provider, row)
+                    adapted = _adapt_record(adapt_record, provider, row, coverage)
                 except (TypeError, ValueError, KeyError, RecursionError) as exc:
                     adapted = {"records": [], "excluded": [], "errors": [
                         {"code": "unsupported_record", "message": f"adapter rejected malformed row: {type(exc).__name__}"}]}
