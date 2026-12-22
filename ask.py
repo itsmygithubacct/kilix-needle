@@ -656,12 +656,12 @@ def main(argv=None) -> int:
             print(f"kilix-needle ask: {error}", file=sys.stderr)
             return 1
         return 0
-    if args.interactive and (args.agent or args.json or args.yes or args.plan or args.job):
-        parser.error("--interactive cannot be combined with --agent, --json, --yes, --plan or --job")
+    if args.interactive and (args.agent or args.json or args.yes or args.job):
+        parser.error("--interactive cannot be combined with --agent, --json, --yes or --job")
     try:
         jobs, stack = cli_jobs(args, interactive=args.interactive)
         with stack:
-            if args.interactive:
+            if args.interactive and not args.plan:
                 status = interactive(request, jobs)
             else:
                 record = ask(request, jobs, act=not args.plan, assume_yes=args.yes, job=args.job)

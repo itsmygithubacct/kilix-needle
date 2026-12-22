@@ -468,8 +468,8 @@ class Cli(unittest.TestCase):
                 self.assertEqual([c for c in fake.calls() if c[0][0] == "close-tab"], [])
             self.assertEqual(status, 1)
 
-    def test_interactive_cannot_be_a_plan_or_a_forced_job(self):
-        for extra in (["--plan"], ["--dry-run"], ["--job", "panes"], ["--yes"], ["--json"]):
+    def test_interactive_cannot_force_a_job_or_a_yes(self):
+        for extra in (["--job", "panes"], ["--agent"], ["--yes"], ["--json"]):
             with self.subTest(extra), FakeKilix(desktop()) as fake, \
                     mock.patch.object(sys, "stdin") as stdin, \
                     mock.patch.object(sys, "stderr", io.StringIO()):

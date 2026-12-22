@@ -1196,11 +1196,12 @@ def main(argv: list[str] | None = None) -> int:
         import system_normalize
 
         def classify(request):
-            with open_runtime(args, may_install=not args.agent, job="system") as engine:
+            with open_runtime(args, may_install=not (args.agent or args.dry_run or preview),
+                              job="system") as engine:
                 engine.reset()
                 return engine.complete(request)
 
-        request = " ".join(args.request)
+        request, preview = ask_policy.preview(" ".join(args.request))
         suggestion = system_normalize.plan(request, classify)
         if args.json:
             print(json.dumps(suggestion, ensure_ascii=False))

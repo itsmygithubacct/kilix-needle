@@ -20,7 +20,10 @@ class Preview(unittest.TestCase):
                             'please show me a preview of close tab 2',
                             'dry run: close tab 2', 'panes: plan close tab 2',
                             'plan: panes: close tab 2', 'close tab 2, preview only',
-                            'close tab 2 --dry-run', 'close tab 2 as a preview'):
+                            'close tab 2 --dry-run', 'close tab 2 as a preview',
+                            'show me a plan to close tab 2', 'preview: "close tab 2"',
+                            'close tab 2 — preview', 'close tab 2 (plan only)',
+                            'close tab 2, preview', 'close tab 2, just a plan'):
                 for flags in (['--yes'], ['--interactive']):
                     with self.subTest(request=request, flags=flags), \
                             contextlib.redirect_stdout(io.StringIO()) as out:
@@ -33,6 +36,19 @@ class Preview(unittest.TestCase):
                     self.assertEqual(needle_cli.main([*prefix, '--yes', '--json', request]), 0)
                     self.assertEqual(json.loads(out.getvalue())['items'][0]['outcome'], 'would')
             self.assertEqual(fake.calls(), [])
+
+    def test_interactive_preview_flag_and_system_suggestion_cannot_act_or_install(self):
+        with FakeKilix(desktop()) as fake, contextlib.redirect_stdout(io.StringIO()), \
+                patch.object(ask, '_yes', side_effect=AssertionError('asked')):
+            for flag in ('--plan', '--dry-run', '--preview'):
+                self.assertEqual(ask.main(['--interactive', flag, 'close tab 2']), 0)
+            self.assertEqual(fake.calls(), [])
+        with patch.object(needle_cli, 'open_runtime', side_effect=ValueError('no model')) as opened, \
+                contextlib.redirect_stdout(io.StringIO()):
+            text = 'please list the processes eating memory lately'
+            for args in (['--plan', text], ['preview: ' + text]):
+                needle_cli.main(['system', '--suggest', '--json', *args])
+                self.assertFalse(opened.call_args.kwargs['may_install'])
 
     def test_command_preflight_never_turns_a_preview_into_an_act(self):
         jobs = ask.Jobs(None, None, agent=False, confirm=Mock(side_effect=AssertionError('asked')),
