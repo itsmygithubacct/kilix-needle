@@ -278,7 +278,10 @@ To address an existing session by number, try `tell codex in pane 7: run
 the tests`. The Ask and agents MCP tools both check the
 [pane and its broker](docs/ask-pane-targets.md#messaging-from-mcp).
 Use `kilix panes list --json` to check the number. Messages and launch
-prompts fit on one line of at most 1024 bytes in UTF-8.
+prompts fit on one line of at most 1024 bytes in UTF-8. For an agents
+request longer than 400 bytes or containing a backslash, send one exact
+action at a time. A batch with an oversized prompt stops before its first
+action.
 
 **Consent and checks.** An admitted agents request is itself permission to
 run; it needs neither a second confirmation nor `--yes` or `confirm_risky`.

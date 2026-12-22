@@ -310,6 +310,52 @@ class Messages(unittest.TestCase):
         for result in agents.interpret(request, calls):
             self.assertIsInstance(result, agents.Refusal)
 
+    def test_extended_inputs_do_not_add_automatic_batches(self):
+        prefix = 'start codex in /work and grok in /other: '
+        requests = (prefix + 'a' * (401 - len(prefix)), prefix + 'é' * 200,
+                    prefix + r'review a\b', 'tell codex in /work: ' + 'a' * 420 +
+                    '; then tell codex in /other: review')
+        with patch.object(host, 'perform', side_effect=AssertionError('started a batch')):
+            for request in requests:
+                self.assertEqual(len(agents.exact_calls(request)), 2)
+                for job in ('agents', 'ask'):
+                    for mode in ('plan', 'act'):
+                        with self.subTest(job=job, mode=mode, size=len(request.encode())):
+                            reason = self.refused(job + '_' + mode, request)
+                            self.assertIn('separate request', reason)
+                    result = self.server.call_tool('kilix_' + job + '_act',
+                                                   {'request': request, 'confirm_risky': True})
+                    self.assertTrue(result['isError'])
+
+    def test_one_long_launch_preserves_the_exact_prompt_and_caller_broker(self):
+        prompt = 'é' * 512
+        launches = []
+
+        def run(argv, timeout=30):
+            if argv[:2] in (['agent-control', 'new-tab'], ['agent-control', 'split']):
+                launches.append(argv)
+                return json.dumps({'pane': {'pane_id': 8}})
+            return self.run_fake(argv, timeout)
+
+        with patch.object(host, '_run', side_effect=run), \
+                patch.object(host, 'resolve_dir', return_value=Path('/work')):
+            for header, verb, extra in (('open codex in /work', 'new-tab', []),
+                                        ('open codex in /work split right', 'split', ['--direction', 'right']),
+                                        ('resume codex session titled build in /work', 'new-tab',
+                                         ['--resume', 'build'])):
+                for job in ('agents', 'ask'):
+                    with self.subTest(header=header, job=job):
+                        launches.clear()
+                        request = header + ': ' + prompt
+                        plan = self.call(job + '_plan', request)
+                        self.assertEqual(plan['status'], 0)
+                        self.assertEqual(launches, [])
+                        argv = plan['items'][0]['argv']
+                        self.assertEqual(argv[:5], ['agent-control', verb, '1', '--expect-broker', 'a' * 16])
+                        self.assertEqual(argv[-(len(extra) + 1):], extra + ['--prompt=' + prompt])
+                        self.assertEqual(self.call(job + '_act', request)['status'], 0)
+                        self.assertEqual(launches, [argv])
+
 
 if __name__ == '__main__':
     unittest.main()
