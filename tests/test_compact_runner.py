@@ -248,6 +248,40 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('changed', result['note'])
         self.assertEqual(self.mutations(), [])
 
+    def test_directory_message_cannot_follow_a_session_change_inside_a_pane(self):
+        self.provider = 'codex'
+        request = 'tell codex here: Verify the docs'
+        jobs = self.ask_jobs()
+        first = self.listing(['panes', 'list', '--json'])
+        later = self.listing(['panes', 'list', '--json'])
+        first['panes'][0]['coding_session']['session_id'] = 'original'
+        later['panes'][0]['coding_session']['session_id'] = 'replacement'
+        with patch.object(ak, '_listing', side_effect=[first, later, later]):
+            self.assertFalse(ask.ask(request, jobs, act=False)['needs_confirmation'])
+            result = ask.ask(request, jobs, act=True)
+        self.assertEqual(result['status'], 1)
+        self.assertIn('changed', result['note'])
+        self.assertEqual(self.mutations(), [])
+
+    def test_directory_message_rechecks_uniqueness_and_liveness_at_submission(self):
+        self.provider = 'codex'
+        request = 'tell codex here: Verify the docs'
+        for change in ('ended', 'replacement', 'second match'):
+            with self.subTest(change=change):
+                first = self.listing(['panes', 'list', '--json'])
+                later = self.listing(['panes', 'list', '--json'])
+                pane = later['panes'][0]
+                if change == 'second match':
+                    later['panes'].append(dict(pane, pane_id=91, broker='d' * 16))
+                elif change == 'replacement':
+                    pane['coding_session']['session_id'] = 'replacement'
+                else:
+                    pane['coding_session']['state'] = 'ended'
+                with patch.object(ak, '_listing', side_effect=[first, first, later]):
+                    result = ask.ask(request, self.ask_jobs(), act=True)
+                self.assertEqual(result['status'], 1)
+                self.assertEqual(self.mutations(), [])
+
     def test_verified_start_has_a_receipt_and_reversal_advice(self):
         self.provider = 'codex'
         result = ask.ask('start codex here in a new pane below', self.ask_jobs(), act=True)

@@ -110,14 +110,20 @@ class Host:
         if 'pane' in args:
             pane=ak.find_pane(args['pane'],agent=step['agent'],broker=step['target']['broker'],
                               label=args.get('label'),caller_pane=step.get('caller_pane'),snapshot=self.snapshot())
-            if pane['coding_session'].get('session_id')!=step.get('session_id'):
-                raise WorkflowError('the target session changed')
+        elif step['kind'] in ('tell','wait'):
+            # A directory can gain a second live match or keep its pane and
+            # broker while switching sessions. Recheck the original selector.
+            pane=ak.find_session(step['agent'],Path(step['cwd']),caller_pane=step.get('caller_pane'))
+            if pane['pane_id']!=step['target']['pane_id'] or ak._broker_id(pane)!=step['target']['broker']:
+                raise WorkflowError('the target pane identity changed')
         else:
             pane=next((p for p in self.snapshot() if p.get('pane_id')==step['target']['pane_id']),None)
             if pane is None:raise WorkflowError('the target pane is gone')
             if ak._broker_id(pane)!=step['target']['broker']:
                 raise WorkflowError('the target pane identity changed')
         coding=pane.get('coding_session') or {}
+        if step['kind'] in ('tell','wait') and coding.get('session_id')!=step.get('session_id'):
+            raise WorkflowError('the target session changed')
         observed_cwd=coding.get('cwd') or pane.get('cwd')
         if (ak.PROVIDER_AGENT.get(coding.get('provider'))!=step['agent']
                 or not isinstance(observed_cwd,str) or not Path(observed_cwd).is_absolute()
@@ -185,13 +191,13 @@ class Host:
                 pane=ak.find_pane(a['pane'],agent=a.get('agent'),broker=a.get('broker'),
                                   label=a.get('label'),caller_pane=source['pane_id'],snapshot=self.snapshot())
                 coding=pane['coding_session']
-                step.update(caller_pane=source['pane_id'],session_id=coding.get('session_id'))
                 agent=ak.PROVIDER_AGENT[coding['provider']]
                 directory=Path(coding.get('cwd') or pane['cwd']).resolve()
             else:
                 agent,_,directory=a['session'].partition('@')
                 directory=ak.resolve_dir(directory,cwd=cwd)
                 pane=ak.find_session(agent,directory,caller_pane=source['pane_id'])
+            step.update(caller_pane=source['pane_id'],session_id=pane['coding_session'].get('session_id'))
             if pane.get('activity') not in ('idle','working'):
                 raise WorkflowError('the existing agent state is unreadable or waiting for input')
             if action.kind=='tell' and agent not in ak._WORKING_STEER_AGENTS and pane['activity']!='idle':
