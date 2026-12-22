@@ -174,6 +174,17 @@ class Stages(unittest.TestCase):
         self.assertEqual((route.stage, route.job), (2, None))
         self.assertEqual(route.candidates, ["tmux", "panes"])
 
+    def test_an_empty_pane_or_tab_needs_no_classifier_endorsement(self):
+        for unit in ('pane', 'tab'):
+            for text in (f'create a new {unit}', f'create a blank {unit}',
+                         f'add a terminal {unit}', f'open a fresh {unit}'):
+                with self.subTest(text=text):
+                    self.assertEqual(router.route(text, model_sure_of('none')).job, 'panes')
+                    self.assertIsNone(router.route(text, model_sure_of('apps')).job)
+                    self.assertFalse(router._claims_panes(text + ' unless it is busy'))
+        for text in ('split right and run htop', 'close pane 45', 'type "ls" in pane 45'):
+            self.assertIsNone(router.route(text, model_sure_of('none')).job)
+
     def test_below_the_threshold_the_top_jobs_are_candidates(self):
         model = model_sure_of("system", 0.5)
         with mock.patch.object(router, "claims", return_value=[]):

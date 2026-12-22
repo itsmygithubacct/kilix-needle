@@ -187,7 +187,7 @@ _HERE_UNIT = r"(?:(?:this|(?:the\s+)?(?:current|active|focused))\s+)?"
 _TITLE = _NAME.format(g="title")
 _NEW = re.compile(
     r"(?:(?:open|create|add|make|start|spawn)\s+(?:(?:a|one|another)\s+)?(?:new\s+)?|new\s+)"
-    r"(?:(?:empty|blank|plain)\s+)?(?:(?:shell|terminal)\s+)?(?P<unit>pane|tab)"
+    r"(?:(?:empty|blank|plain|fresh)\s+)?(?:(?:shell|terminal)\s+)?(?P<unit>pane|tab)"
     rf"(?:\s+(?:named|called|titled|labelled|labeled)\s+{_TITLE})?", re.I)
 _RENAME = re.compile(
     rf"(?:rename|retitle|relabel)\s+(?P<target>{_HERE_UNIT}(?:pane|tab)|"

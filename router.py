@@ -553,6 +553,16 @@ def _route(text: str, model_: Model | None) -> Route:
     if contested:
         return Route(2, None, candidates=[job for job in LABELS if job in contested | {"apps"}],
                      note="another job reads a clause the apps grammar read", **common)
+    # The classifier often ranks "create a blank pane" as no job. A full
+    # opening instruction with no program, title or other argument is
+    # sufficient when no other job claims it. Keep actual job conflicts.
+    if found == ["panes"] and top == "none" and confident:
+        import panes_exact
+        parsed = panes_exact.admitted(text)
+        if parsed and len(parsed[0]) == 1:
+            call = parsed[0][0]
+            if call["name"] in ("open_pane", "open_tab") and not call["arguments"]:
+                return Route(0, "panes", **common)
     # One grammar's claim routes unless the classifier is sure of another job:
     # a grammar can read more than its job means ("send 'x' to the pane below"
     # is a well-formed tmux sentence), so that disagreement is settled by plans.
