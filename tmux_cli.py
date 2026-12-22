@@ -14,6 +14,7 @@ import argparse
 import json
 import sys
 
+import ask_policy
 import tmux_backend
 import tmux_job
 
@@ -25,13 +26,23 @@ def run(request: str | dict, *, socket: str, dry_run=False, assume_yes=False, ag
         if any(type(value) is not bool for value in (dry_run, assume_yes, agent)):
             raise ValueError("tmux dry_run, assume_yes and agent must be booleans")
         socket = tmux_job.socket_path(socket)
+        if not agent and isinstance(request, str):
+            request, preview = ask_policy.preview(request)
+            if preview:
+                dry_run = record["preview"] = True
         action = tmux_job.literal_request(request) if isinstance(request, dict) else tmux_job.parse(request)
     except ValueError as exc:
         record.update(note=str(exc), hint=tmux_job.USAGE)
         return record
     payload = {"schema": "kilix.tmux.request/v1", "socket": socket, "dry_run": dry_run, **action}
-    if not dry_run and action["operation"] in tmux_job.RISKY and not assume_yes:
-        if agent or confirm is None or not confirm(f"{action['operation']} on {action['target']} at {socket}? [y/N] "):
+    operation = action["operation"]
+    # The controller resolves exact targets on this socket. A missing or
+    # ambiguous one fails there even after a person answers yes.
+    automatic = (operation not in tmux_job.RISKY if agent else
+                 ask_policy.mark(record, "tmux_" + operation, exact=True, unique=True))
+    if not dry_run and not automatic and not assume_yes:
+        target = action.get("target") or action.get("name") or "sessions"
+        if agent or confirm is None or not confirm(f"{operation} on {target} at {socket}? [y/N] "):
             record.update(status=1, note="needs --yes or confirm_risky=true; no tmux operation performed")
             return record
     result = (backend or tmux_backend.dispatch)(payload)
@@ -40,6 +51,12 @@ def run(request: str | dict, *, socket: str, dry_run=False, assume_yes=False, ag
     except ValueError as exc:
         result = tmux_backend.error("ETMUX", str(exc))
     record.update(result=result, status=0 if result["ok"] else result["exit"])
+    if not agent and not dry_run and result["ok"] and operation in ("new", "rename"):
+        ident = result["data"]["session"]["id"]
+        if operation == "new":
+            record["undo"] = f"On the same socket, use 'close session {ident}' when it is safe."
+        elif not action["target"].startswith("$"):
+            record["undo"] = f"On the same socket, use 'rename session {ident} to {action['target']}'."
     return record
 
 
@@ -50,7 +67,10 @@ def render(record: dict) -> str:
     if not result["ok"]:
         return result["code"] + ": " + json.dumps(result["error"], ensure_ascii=True)
     # JSON retains text as data and escapes terminal control sequences.
-    return json.dumps(result["data"], ensure_ascii=True, indent=2)
+    data = dict(result["data"])
+    if record.get("undo"):
+        data["undo"] = record["undo"]
+    return json.dumps(data, ensure_ascii=True, indent=2)
 
 
 def mcp(arguments, *, plan=False) -> dict:
@@ -68,7 +88,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="kilix-needle tmux", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--socket", required=True, help="explicit absolute private tmux socket")
-    parser.add_argument("--dry-run", action="store_true", help="validate and resolve; mutate nothing")
+    parser.add_argument("--dry-run", "--plan", "--preview", action="store_true",
+                        help="validate and resolve without mutation")
     parser.add_argument("--yes", action="store_true", help="allow a plain send/type/key/close request")
     parser.add_argument("--agent", action="store_true", help="never prompt for confirmation")
     parser.add_argument("--json", action="store_true")

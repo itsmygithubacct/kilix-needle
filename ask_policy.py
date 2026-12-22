@@ -17,6 +17,8 @@ EFFECTS = {
     "go_to_pane": RUN, "go_to_tab": RUN, "arrange_panes": RUN,
     "resize_pane": RUN, "rename_pane": RUN, "rename_tab": RUN,
     "agent": RUN, "tell": RUN,
+    "tmux_list": READ, "tmux_read": READ, "tmux_new": RUN, "tmux_rename": RUN,
+    "tmux_send": CONFIRM, "tmux_type": CONFIRM, "tmux_key": CONFIRM, "tmux_close": CONFIRM,
     "close_pane": CONFIRM, "close_tab": CONFIRM, "kill": CONFIRM,
     "delete": CONFIRM, "remove": CONFIRM, "overwrite": CONFIRM,
     "install": CONFIRM, "service": CONFIRM, "power": CONFIRM,

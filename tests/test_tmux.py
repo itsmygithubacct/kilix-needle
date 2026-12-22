@@ -160,6 +160,50 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(result["status"], 0)
         self.assertTrue(backend.call_args.args[0]["dry_run"])
 
+    def test_human_tmux_effects_and_always_setting_keep_agent_contract(self):
+        def answer(r):
+            if r['operation'] == 'list':
+                return reply(r, sessions=[])
+            if r['operation'] == 'read':
+                return reply(r, target='%4', text='ok', lines=1)
+            name = r.get('name') or r.get('new_name')
+            return reply(r, session={'id': '$3', 'name': name, 'panes': []})
+
+        for text, undo in (('list sessions windows and panes', None), ('read %4', None),
+                           ('new session demo', 'close session $3'),
+                           ('rename session demo to test', 'rename session $3 to demo')):
+            with self.subTest(text=text):
+                backend, confirm = mock.Mock(side_effect=answer), mock.Mock(return_value=False)
+                opts = dict(socket='/private/unit', backend=backend, confirm=confirm)
+                result = tmux_cli.run(text, **opts)
+                self.assertEqual(result['status'], 0, result)
+                self.assertFalse(result['needs_confirmation'])
+                if undo:
+                    self.assertIn(undo, tmux_cli.render(result))
+                confirm.assert_not_called()
+                with mock.patch.dict(os.environ, {'KILIX_ASK_CONFIRM': 'always'}):
+                    self.assertEqual(tmux_cli.run(text, **opts)['status'], 1)
+                    backend.assert_called_once()
+                    self.assertEqual(tmux_cli.run(text, agent=True, **opts)['status'], 0)
+                    confirm.assert_called_once()
+        for text in ('type "ls" in demo', 'send "ls" to demo', 'press Enter in demo',
+                     'close session demo'):
+            backend, confirm = mock.Mock(), mock.Mock(return_value=False)
+            result = tmux_cli.run(text, socket='/private/unit', backend=backend, confirm=confirm)
+            self.assertEqual(result['status'], 1)
+            confirm.assert_called_once()
+            backend.assert_not_called()
+
+    def test_human_preview_cannot_submit_even_with_advance_consent(self):
+        for args in (['--preview', 'close session demo'], ['--plan', 'type "go" in demo'],
+                     ['preview: new session sample'], ['plan: rename session demo to test'],
+                     ['send "do it" to demo, plan only']):
+            with self.subTest(args=args), contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch('tmux_backend.dispatch', side_effect=lambda r: reply(r, request=r)) as backend:
+                self.assertEqual(tmux_cli.main(['--socket', '/private/unit', '--yes', *args]), 0)
+                backend.assert_called_once()
+                self.assertTrue(backend.call_args.args[0]['dry_run'])
+
     def test_send_type_and_keys_never_claim_command_completion(self):
         seen = []
 

@@ -83,8 +83,11 @@ bytes differ, remove only the fresh buffer and report the mismatch.
 
 Send, type, key and close require interactive confirmation or `--yes`.
 `--agent` never prompts. Refusal cannot be overridden with confirmation.
-`--dry-run` validates and resolves the request without mutation; a read plan
-does not capture text. JSON output (`--json`) contains the controller's
+For people, `KILIX_ASK_CONFIRM=always` also asks before listing or reading,
+creating a session or renaming one. The human CLI accepts `--plan`,
+`--preview`, `--dry-run` or a request such as `preview: close session build`.
+These validate and resolve the request without mutation. A read plan does
+not capture text. JSON output (`--json`) contains the controller's
 `kilix.tmux/v1` envelope in `result`. Displayed pane text is JSON escaped.
 `submitted` reports input submission only. Type and key report
 `completion: "unknown"`; verify command effects separately. A partial Enter

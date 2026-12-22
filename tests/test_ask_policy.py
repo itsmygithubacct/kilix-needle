@@ -8,10 +8,13 @@ import ask_policy as policy
 
 class Policy(unittest.TestCase):
     def test_complete_unique_single_actions(self):
-        for kind in ('list_panes', 'list_tabs', 'file_query', 'system_query', 'control_status',
-                     'open_file', 'launch', 'settings', 'wait', 'tell', 'agent', 'open_pane',
-                     'open_tab', 'go_to_pane', 'go_to_tab', 'resize_pane', 'rename_pane',
-                     'rename_tab', 'arrange_panes'):
+        expected = {'list_panes', 'list_tabs', 'file_query', 'system_query', 'control_status',
+                    'open_file', 'launch', 'settings', 'wait', 'tell', 'agent', 'open_pane',
+                    'open_tab', 'go_to_pane', 'go_to_tab', 'resize_pane', 'rename_pane',
+                    'rename_tab', 'arrange_panes', 'tmux_list', 'tmux_read', 'tmux_new',
+                    'tmux_rename'}
+        self.assertEqual({k for k, v in policy.EFFECTS.items() if v != policy.CONFIRM}, expected)
+        for kind in sorted(expected):
             with self.subTest(kind=kind):
                 self.assertTrue(policy.automatic(kind, exact=True, unique=True))
                 self.assertFalse(policy.automatic(kind, exact=False, unique=True))
@@ -21,7 +24,8 @@ class Policy(unittest.TestCase):
     def test_unknown_or_stronger_effects_always_need_consent(self):
         for kind in ('program', 'run_in_pane', 'close_tab', 'close_pane', 'kill', 'delete',
                      'overwrite', 'remove', 'install', 'service', 'power', 'control_change',
-                     'show', 'game', 'pane_stat', 'subagent', 'resume', 'other', ''):
+                     'show', 'game', 'pane_stat', 'subagent', 'resume', 'agent_trust',
+                     'tmux_send', 'tmux_type', 'tmux_key', 'tmux_close', 'other', ''):
             with self.subTest(kind=kind):
                 self.assertFalse(policy.automatic(kind, exact=True, unique=True))
 
