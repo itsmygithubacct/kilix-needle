@@ -18,6 +18,9 @@ class Preview(unittest.TestCase):
         with FakeKilix(desktop()) as fake, patch.object(ask, '_yes', side_effect=AssertionError('asked')):
             for request in ('preview close tab 2', 'plan only: close tab 2',
                             'please show me a preview of close tab 2',
+                            'show only the plan for close tab 2',
+                            'could you give me just a preview of close tab 2',
+                            'show me only a dry run of close tab 2',
                             'dry run: close tab 2', 'panes: plan close tab 2',
                             'plan: panes: close tab 2', 'close tab 2, preview only',
                             'close tab 2 --dry-run', 'close tab 2 as a preview',
@@ -78,9 +81,10 @@ class Preview(unittest.TestCase):
         suggest = Mock(return_value=None)
         jobs = ask.Jobs(lambda _: commands_ask.NoProposal(), None, agent=False,
                         commands=commands_ask.Session(), confirm=self.fail, suggest=suggest)
-        record = ask.ask('preview: Codex in a split on the right, please.', jobs, act=True)
-        self.assertTrue(record['preview'])
-        self.assertNotIn('suggestion', record)
+        for prefix in ('preview: ', 'could you show only a plan for ', 'give me a preview of '):
+            record = ask.ask(prefix + 'Codex in a split on the right, please.', jobs, act=True)
+            self.assertTrue(record['preview'])
+            self.assertNotIn('suggestion', record)
         suggest.assert_not_called()
 
     def test_plan_does_not_open_a_missing_models_installer(self):

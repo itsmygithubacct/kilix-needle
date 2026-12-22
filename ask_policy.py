@@ -70,7 +70,7 @@ def approve_read(record, effect, queries, *, dry_run, confirm, assume_yes,
 
 _PREFIX = re.compile(
     r"^\s*(?:(?:please|just|only|can you|could you|would you)[ ,]+)*"
-    r"(?:(?:show\s+(?:me\s+)?(?:a\s+|the\s+)?)?"
+    r"(?:(?:(?:show(?:\s+me)?|give\s+me)\s+(?:(?:only|just)\s+)?(?:(?:a|the)\s+)?)?"
     r"(?:plan|preview|dry[- ]run)(?:\s+only)?(?:\s+(?:of|for|to))?|--(?:plan|preview|dry-run))"
     r"(?:\s*[:,]\s*|\s+|$)", re.I)
 _DIRECTIVE = r"(?:(?:just|only)\s+)?(?:a\s+)?(?:preview|plan|dry[- ]run)(?:\s+only)?"
