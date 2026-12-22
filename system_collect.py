@@ -305,7 +305,7 @@ class Collector:
                 "note": "installed dpkg ownership only; local files and alternatives may have no owner"}, sources, warnings
 
 
-def run_request(engine, request, options, _confirm=None, *, collector=None):
+def run_request(engine, request, options, confirm=None, *, collector=None):
     record = {"request": request, "status": 0, "query_source": getattr(engine, "label", "model"),
               "note": "Read-only observations; no inferred cause or repair.", "items": []}
     wanted = system_job.parse(request)
@@ -321,6 +321,12 @@ def run_request(engine, request, options, _confirm=None, *, collector=None):
         record["items"] = [{"outcome": "refused", "kind": r.kind, "reason": r.reason}
                            for r in results if isinstance(r, system_job.Refusal)]
         return record
+    if getattr(options, "human", False) and not options.agent:
+        import ask_policy
+        if not ask_policy.approve_read(record, "system_query", results, dry_run=options.dry_run,
+                                       confirm=confirm, assume_yes=options.assume_yes,
+                                       review=options.review):
+            return record
     collector = collector or Collector()
     for query in results:
         item = {"kind": query.kind, "args": query.args,

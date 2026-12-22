@@ -839,7 +839,7 @@ def handle(engine: Engine, request: str, *, dry_run: bool = False, assume_yes: b
     if job == "system":
         import system_dispatch
         record = system_dispatch.dispatch(request, engine, options, baseline=baseline,
-                                          model_label=model_label)
+                                          model_label=model_label, confirm=_terminal_confirm)
     elif job == "agents":
         record = run(engine, request, options, _never if agent else _terminal_confirm,
                      cwd=os.getcwd(), baseline=baseline)

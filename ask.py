@@ -117,17 +117,22 @@ class Jobs:
             source = {"label": None}
 
             def classify(text):
-                engine = self.classify_system()
-                source["label"] = getattr(engine, "label", "model proposal")
-                engine.reset()
-                return engine.complete(text)
+                token = needle_cli._planning.set(dry_run)
+                try:
+                    engine = self.classify_system()
+                    source["label"] = getattr(engine, "label", "model proposal")
+                    engine.reset()
+                    return engine.complete(text)
+                finally:
+                    needle_cli._planning.reset(token)
 
             return system_dispatch.dispatch(request, classify, options,
-                                            model_label=lambda: source["label"])
+                                            model_label=lambda: source["label"], confirm=self.confirm)
         if job == "files":
             import files_cli
             return files_cli.run(request, dry_run=dry_run, cwd=self.files_cwd, agent=self.agent,
-                                 require_caller_cwd=True)
+                                 require_caller_cwd=True, confirm=self.confirm,
+                                 assume_yes=options.assume_yes, review=self.review)
         if job == "agents":
             record = needle_cli.run_agents_request(self.engine("agents"), request, options,
                                                    self.confirm, cwd=self.agents_cwd)

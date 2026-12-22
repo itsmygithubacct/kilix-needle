@@ -30,7 +30,7 @@ import files_job
 
 
 def run(request, *, engine=None, dry_run=False, cwd=None, home=None, limit=20, agent=False,
-        require_caller_cwd=False):
+        require_caller_cwd=False, confirm=None, assume_yes=False, review=None):
     """One files request, recorded in the local request history (history.py):
     the request and its planned query only, never the names or contents found."""
     import time
@@ -40,7 +40,8 @@ def run(request, *, engine=None, dry_run=False, cwd=None, home=None, limit=20, a
     try:
         if cwd is None and not require_caller_cwd:
             cwd = os.getcwd()
-        record = _run(request, engine=engine, dry_run=dry_run, cwd=cwd, home=home, limit=limit)
+        record = _run(request, engine=engine, dry_run=dry_run, cwd=cwd, home=home, limit=limit,
+                      confirm=None if agent else confirm, assume_yes=assume_yes, review=review)
         return record
     finally:
         try:
@@ -58,7 +59,8 @@ def run(request, *, engine=None, dry_run=False, cwd=None, home=None, limit=20, a
             pass
 
 
-def _run(request, *, engine=None, dry_run=False, cwd=None, home=None, limit=20):
+def _run(request, *, engine=None, dry_run=False, cwd=None, home=None, limit=20,
+         confirm=None, assume_yes=False, review=None):
     record={'request':request,'status':1,'mode':'model' if engine is not None else 'baseline',
             'plan':[],'observation':None,'note':''}
     if type(limit) is not int or not 1<=limit<=100:raise ValueError('limit must be an integer from 1 to 100')
@@ -86,6 +88,12 @@ def _run(request, *, engine=None, dry_run=False, cwd=None, home=None, limit=20):
     if (not cwd or not os.path.isabs(cwd)) and (scope == 'here' or scope.startswith('./')):
         record['note'] = 'the caller directory is unavailable; give an absolute directory in the request'
         return record
+    if confirm is not None:
+        import ask_policy
+        if not ask_policy.approve_read(record, 'file_query', record['plan'], dry_run=dry_run,
+                                       confirm=confirm, assume_yes=assume_yes, review=review,
+                                       scope=(cwd, home, limit)):
+            return record
     if dry_run:record['status']=0;record['note']='plan only; no filesystem query performed';return record
     payload={'query':record['plan'][0],'cwd':cwd,'home':home or str(Path.home()),'limit':limit}
     try:
@@ -140,7 +148,7 @@ def mcp(arguments, *, plan=False, engine=None):
 def main(argv=None):
     p=argparse.ArgumentParser(prog='kilix-needle files',description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('request',nargs='*')
-    p.add_argument('--dry-run',action='store_true')
+    p.add_argument('--dry-run','--plan','--preview',action='store_true')
     p.add_argument('--json',action='store_true')
     p.add_argument('--limit',type=int,default=20,choices=range(1,101),metavar='1..100')
     group=p.add_mutually_exclusive_group()
@@ -148,7 +156,11 @@ def main(argv=None):
     group.add_argument('--engine',metavar='FILE',help='explicit Needle engine for experimental query proposals')
     args=p.parse_args(argv)
     def process(request,engine):
-        record=run(request,engine=engine,dry_run=args.dry_run,limit=args.limit)
+        import ask_policy
+        import needle_cli
+        request, preview = ask_policy.preview(request)
+        record=run(request,engine=engine,dry_run=args.dry_run or preview,limit=args.limit,
+                   confirm=needle_cli._terminal_confirm)
         print(json.dumps(record,ensure_ascii=True) if args.json else render(record))
         return record['status']
     def session(engine=None):

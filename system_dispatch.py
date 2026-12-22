@@ -11,7 +11,7 @@ import system_normalize
 
 
 def dispatch(request, classify, options, *, baseline=False, collector=None,
-             model_label=None):
+             model_label=None, confirm=None):
     """Record default system requests without recording collected observations."""
     started = time.monotonic()
     calls = None
@@ -26,7 +26,7 @@ def dispatch(request, classify, options, *, baseline=False, collector=None,
 
     try:
         record = _dispatch(request, observed_classify, options, baseline=baseline,
-                           collector=collector, model_label=model_label)
+                           collector=collector, model_label=model_label, confirm=confirm)
         if record["query_source"] == "system grammar baseline":
             calls = [{"name": item["kind"], "arguments": item["args"]}
                      for item in record["items"] if "args" in item]
@@ -47,7 +47,7 @@ def dispatch(request, classify, options, *, baseline=False, collector=None,
 
 
 def _dispatch(request, classify, options, *, baseline=False, collector=None,
-              model_label=None):
+              model_label=None, confirm=None):
     """Return the established system record, with an explicit collection marker.
 
     ``classify`` is lazy: it is called only for an unfamiliar, safe request.
@@ -59,7 +59,7 @@ def _dispatch(request, classify, options, *, baseline=False, collector=None,
         plan = system_normalize.plan(request, classify)
 
     if baseline or plan["path"] == "grammar":
-        record = system_collect.run_request(system_job.Baseline(), request, options,
+        record = system_collect.run_request(system_job.Baseline(), request, options, confirm,
                                             collector=collector)
         record["query_source"] = "system grammar baseline"
         record["collection_performed"] = any(

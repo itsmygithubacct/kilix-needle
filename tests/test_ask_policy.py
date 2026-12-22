@@ -195,3 +195,70 @@ class HumanApps(unittest.TestCase):
         for text in ('open the weather app', 'open the voice settings', 'list audio devices'):
             status, questions, app, control, _ = self.exercise(text)
             self.assertEqual((status, questions, app.call_count + control.call_count), (1, 1, 0))
+
+
+class HumanQueries(unittest.TestCase):
+    def exercise(self, request, *, answer=False):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from subprocess import CompletedProcess
+        import ask
+        import commands_ask
+        jobs = ask.Jobs(self.fail, commands_ask.NoProposal, confirm=self.fail, agent=False,
+                        files_cwd='/example')
+        reply = CompletedProcess([], 0, '{"complete": true, "results": []}')
+        with patch('files_cli.subprocess.run', return_value=reply) as files, \
+                patch('system_collect.Collector.collect', return_value={}) as system, \
+                patch.object(ask, '_yes', return_value=answer) as asked, redirect_stdout(StringIO()) as out:
+            result = ask.interactive(request, jobs)
+            return result, asked.call_count, files.call_count, system.call_count, out.getvalue()
+
+    def test_single_grammar_query_collects_once_and_preview_never_collects(self):
+        for request, files, system in (('system: show memory', 0, 1),
+                                        ('files: find pdf files in here', 1, 0),
+                                        ('files: preview "small.txt" in here', 1, 0)):
+            with self.subTest(request=request):
+                result = self.exercise(request)
+                self.assertEqual(result[:4], (0, 0, files, system), result[-1])
+                result = self.exercise('plan ' + request, answer=True)
+                self.assertEqual(result[:4], (0, 0, 0, 0), result[-1])
+
+    def test_batch_queries_and_model_only_proposals(self):
+        request = 'system: show memory and show disk space'
+        result = self.exercise(request)
+        self.assertEqual(result[:4], (1, 1, 0, 0), result[-1])
+        self.assertEqual(self.exercise(request, answer=True)[:4], (0, 1, 0, 2))
+        result = self.exercise('system: please list the processes eating memory lately', answer=True)
+        self.assertEqual(result[1:4], (0, 0, 0), result[-1])
+
+    @patch.dict('os.environ', {'KILIX_ASK_CONFIRM': 'always'})
+    def test_always_can_decline_before_collection(self):
+        for text in ('system: show memory', 'files: find pdf files in here'):
+            with self.subTest(text=text):
+                result = self.exercise(text)
+                self.assertEqual(result[:4], (1, 1, 0, 0), result[-1])
+                self.assertEqual(self.exercise(text, answer=True)[:2], (0, 1))
+
+    def test_system_model_can_only_suggest_even_when_confirming(self):
+        from unittest.mock import Mock
+        import ask
+        runtime = Mock(label='proposal')
+        runtime.complete.return_value = {'function_calls': [
+            {'name': 'processes', 'arguments': {'sort': 'memory'}}]}
+        jobs = ask.Jobs(self.fail, lambda: runtime, confirm=self.fail, agent=False)
+        with patch('system_collect.Collector.collect') as collect:
+            record = jobs.run('system', 'please list the processes eating memory lately',
+                              dry_run=False, assume_yes=True)
+        self.assertEqual(record['items'][0]['outcome'], 'proposed')
+        collect.assert_not_called()
+
+    def test_changed_directory_needs_fresh_review(self):
+        import ask
+        jobs = ask.Jobs(self.fail, self.fail, confirm=self.fail, agent=False, files_cwd='/old')
+        jobs.review = policy.Review()
+        with patch('files_cli.subprocess.run') as run:
+            text = 'find pdf files in here'
+            self.assertEqual(jobs.run('files', text, dry_run=True)['status'], 0)
+            jobs.files_cwd = '/new'
+            self.assertEqual(jobs.run('files', text, dry_run=False, assume_yes=True)['status'], 1)
+            run.assert_not_called()

@@ -53,6 +53,19 @@ class Review:
         return index < len(self.steps) and self.steps[index] == step
 
 
+def approve_read(record, effect, queries, *, dry_run, confirm, assume_yes,
+                 review, scope=None):
+    """Call only after the entire query and its scope passed the grammar."""
+    run = mark(record, effect, exact=True, unique=True, count=len(queries))
+    if review and not review.matches(dry_run, 0, (effect, queries, scope)):
+        record.update(status=1, note="The query or scope changed. Review it again.")
+        return False
+    if dry_run or run or assume_yes or (confirm and confirm(f"  Read for {record['request']!r}? [y/N] ")):
+        return True
+    record.update(status=1, note="No observations collected. This read needs confirmation.")
+    return False
+
+
 _PREFIX = re.compile(
     r"^\s*(?:(?:please|just|only|can you|could you|would you)[ ,]+)*"
     r"(?:(?:show\s+(?:me\s+)?(?:a\s+|the\s+)?)?"
