@@ -293,7 +293,7 @@ _CONTROL_AGENT = re.compile(
     r"|\b(?:close|kill|quit|exit|terminate)\b(?:\W+(?:the|this|that|your|its|my|all))?\W+"
     r"(?:session|sessions|pane|panes|tab|tabs|window)\b")
 # Words after "in"/"at" that are not directories ("at once", "in the background").
-_NOT_A_DIR = frozenset("""once background foreground tmux screen parallel progress charge
+_NOT_A_DIR = frozenset("""once background foreground tmux screen pane parallel progress charge
 supervision general time order place case turn full detail private public secret silence
 peace sequence batch bulk total fact short advance addition particular front back middle
 charge person mind review debug verbose quiet silent sandbox docker container meantime
@@ -1033,7 +1033,7 @@ def _match(call: dict, want: Want, dirs) -> tuple[Action | None, str]:
     if not text:
         return None, why or "a message needs its text"
     if len(text.encode()) > 1024:
-        return None, "a message is at most 1024 bytes"
+        return None, payload_limit("message")
     flag = args.get("wait")
     if flag not in (None, True, False) or bool(flag) != bool(want.get("wait")):
         return None, ("the request says to wait until it is done first" if want.get("wait")
@@ -1044,13 +1044,52 @@ def _match(call: dict, want: Want, dirs) -> tuple[Action | None, str]:
     return Action(name, out), ""
 
 
-def _why_not(request: str) -> str:
-    low = _lower(normalize(request))
+def _message_head(request: str) -> bool:
+    low = _lower(_plain(request))
+    return bool(_TELL.match(low, _PREAMBLE.match(low).end())
+                or re.match(r"(?:relay|pass)\b", low))
+
+
+def pane_directive(request: str) -> bool:
+    """Reserve a malformed pane address for refusal, never for execution."""
+    head = request.partition(":")[0].strip()
+    if not re.search(r"\bpane\s+[0-9]", head, re.I):
+        return False
+    import commands_contract
+    return commands_contract.addresses_pane(head) or bool(re.match(r"message\s+only\b", head, re.I))
+
+
+def payload_limit(what: str) -> str:
+    return (f"a {what} must fit on one line of at most 1024 bytes in UTF-8. "
+            "Shorten it or put the details in a file and give its path")
+
+
+def why_not(request: str) -> str:
+    """Diagnose a failed reading without treating the message as instructions."""
+    head, marker, body = request.partition(":")
+    low = _lower(normalize(head))
+    message = _message_head(head)
+    if marker and len(body.strip().encode(errors="replace")) > 1024:
+        return payload_limit("message" if message else "launch prompt")
+    if message:
+        if ((marker and not body.strip(_QUOTES_AND_BLANKS))
+                or (not marker and re.search(r"\bpane\s+\d+\s*$", low))):
+            return "the message text is missing. Add a colon and the text after the target"
+        if marker:
+            bare = normalize(body).lstrip(_QUOTES_AND_BLANKS)
+            if (not bare or not bare[0].isalnum()
+                    or bare.casefold().rstrip(_QUOTES_AND_BLANKS + ".!") in _EXIT_WORDS):
+                return "use ordinary message text starting with a letter or digit, without a client command"
+        if pane_directive(request):
+            return ("could not read one exact pane target and message. Name one pane, "
+                    "then put the entire message after a colon")
     for pattern, reason in _REFUSE:
         if pattern.search(low):
             return reason
     if re.search(r"[.!;]\s+\S", low.rstrip(" .!")):
         return "the request says more than one sentence"
+    if message:
+        return "could not read the complete target and message. Give the agent and directory or pane number"
     return "the request isn't a launch, wait or message this job can read"
 
 
@@ -1062,6 +1101,9 @@ def check_request(request: str) -> str:
     if len(request) > MAX_REQUEST:
         raise ValueError(f"an agent request is at most {MAX_REQUEST} characters")
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") for ch in request):
+        head, marker, body = request.partition(":")
+        if marker and len(body.strip().encode(errors="replace")) > 1024:
+            raise ValueError(payload_limit("message" if _message_head(head) else "launch prompt"))
         raise ValueError("use one line of visible text without control characters")
     return request
 
@@ -1334,7 +1376,7 @@ def interpret(request: str, calls: list, dirs: dict | None = None) -> list:
                           and isinstance(c.get("arguments"), dict)]
     wants = parse(request, dirs)
     if wants is None:
-        reason = _why_not(request)
+        reason = why_not(request)
         return [Refusal(call["name"], reason) for call in calls]
     why = ""
     for reading in _readings(wants):

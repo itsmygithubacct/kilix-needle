@@ -256,6 +256,15 @@ _P_WAIT_TAILS = ('', 'to finish', 'finishes', 'is idle', 'is done', 'is finished
                  'finishes its current turn', 'to complete its turn', 'completes its turn')
 
 
+def addresses_pane(request):
+    """An explicit message address, even when there is no usable body.
+
+    Only for routing a refusal. Execution requires the whole reading.
+    """
+    text = request.strip()
+    return _P_TELL.match(text, _PREAMBLE.match(text).end()) is not None
+
+
 def _pane_args(found):
     """The target's arguments, or None when a broker id is not lowercase hex."""
     broker = found['broker'] or found['paren']

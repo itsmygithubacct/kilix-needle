@@ -565,7 +565,7 @@ class Server:
         except (asset.AssetError, EngineError, LibEngineError) as error:
             return {"content": [{"type": "text", "text": f"kilix-needle unavailable: {error}"}],
                     "isError": True}
-        return _result(record, False, request)
+        return _result(record, job == "agents" and record["status"] != 0, request)
 
     def _ask(self, arguments, *, act: bool) -> dict:
         import ask

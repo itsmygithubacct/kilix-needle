@@ -1,5 +1,6 @@
 """Agent messages through both MCP entry points. Only a fake broker can run."""
 import json
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -46,6 +47,7 @@ class Messages(unittest.TestCase):
     def call(self, name, request):
         result = self.server.call_tool('kilix_' + name, {'request': request})
         self.assertEqual(json.loads(result['content'][0]['text']), result['structuredContent'])
+        self.assertEqual(result['isError'], result['structuredContent']['status'] != 0)
         return result['structuredContent']
 
     def refused(self, name, request):
@@ -132,6 +134,80 @@ class Messages(unittest.TestCase):
         calls = commands_contract.exact_calls(request)
         self.assertFalse(commands_contract.admit(request, calls, published=True).actions)
         self.assertNotIn('pane', agents.ARG_NAMES['tell'])
+
+    def test_multiple_matches_name_the_live_choices_and_give_valid_wording(self):
+        self.snapshot = [pane(9), pane(7), pane(3, state='ended'), pane(1), pane(10, 'grok')]
+        with patch.object(host, 'resolve_dir', return_value=Path('/work')):
+            reason = self.refused('agents_act', 'tell codex in /work: review the tests')
+        self.assertIn('2 live codex sessions', reason)
+        self.assertIn('pane 7, pane 9', reason)
+        self.assertNotIn('pane 3', reason)
+        self.assertNotIn('pane 1', reason)
+        example = reason.split("'")[1]
+        self.assertEqual(self.call('agents_plan', example)['status'], 0)
+        self.assertEqual(self.sent, [])
+
+    def test_a_missing_session_says_how_to_find_it(self):
+        self.snapshot = [pane(1), pane(9, state='ended'), pane(10, 'grok')]
+        with patch.object(host, 'resolve_dir', return_value=Path('/work')):
+            reason = self.refused('ask_plan', 'agents: tell codex in /work: check results')
+        self.assertIn('no live codex sessions', reason)
+        self.assertIn('kilix panes list --json', reason)
+        self.assertIn('kilix panes list', self.refused('agents_act', 'tell pane 8: go'))
+
+    def test_a_directory_does_not_bind_to_a_replacement_session(self):
+        with patch.object(host, 'resolve_dir', return_value=Path('/work')):
+            for replacement in (pane(broker='c' * 16), pane(session_id='two'), pane(cwd='/other')):
+                self.snapshot, self.later = [pane()], [replacement]
+                self.assertTrue(self.refused('agents_act', 'tell codex in /work: review the tests'))
+
+    def test_broker_ownership_failure_is_actionable_and_final(self):
+        with patch.object(host, '_run', side_effect=host.AgentsError(
+                'kilix agent-control: cannot verify caller broker ownership')) as run:
+            for tool in ('agents_act', 'ask_plan'):
+                reason = self.refused(tool, 'tell pane 7 broker ' + BROKER + ': go')
+                self.assertIn('cannot verify caller broker ownership', reason)
+                self.assertIn('Kilix pane outside tmux', reason)
+                self.assertIn('agent-control list', reason)
+            self.assertTrue(all(c.args[0] == ['agent-control', 'list'] for c in run.call_args_list))
+
+    def test_unreadable_target_does_not_blame_the_message_body(self):
+        for body in ('Do not merge it. Check status.', 'The boss said yes. It works.',
+                     'Check the permissions. No further action.'):
+            request = 'tell codex in pane 7 from pane 9: ' + body
+            for tool in ('agents_act', 'ask_plan'):
+                record = self.call(tool, request)
+                self.assertEqual(record['status'], 1)
+                self.assertIn('one exact pane target', record['note'])
+                self.assertIn('tell codex in pane', record['hint'])
+            reason = agents.interpret('tell unknown in /work: ' + body,
+                                      [{'name': 'tell', 'arguments': {}}])[0].reason
+            self.assertIn('complete target', reason)
+        self.assertEqual(self.sent, [])
+
+    def test_missing_text_and_client_commands_explain_the_problem(self):
+        for request in ('tell pane 7:', 'tell pane 7: "   "',
+                        'send a message to the Codex session in Kilix pane 7'):
+            self.assertIn('text is missing', self.refused('ask_act', request))
+        self.assertIn('client command', self.refused('agents_act', 'tell pane 7: /exit'))
+
+    def test_agent_limits_are_in_bytes_and_do_not_change_the_engine_limit(self):
+        from engine import check_prompt
+        text = 'é' * 512
+        with self.assertRaisesRegex(ValueError, '400'):
+            check_prompt(text)
+        for target in ('codex in /work', 'codex in pane 7'):
+            with patch.object(host, 'resolve_dir', return_value=Path('/work')):
+                request = f'tell {target}: ' + text
+                self.assertEqual(self.call('agents_plan', request)['status'], 0)
+                self.assertIn('1024 bytes', self.refused('agents_act', request + 'x'))
+        for body in (text + 'x', 'Check the docs.\n' + 'x' * 1600):
+            reason = self.refused('agents_act', 'open codex in /work: ' + body)
+            self.assertIn('launch prompt', reason)
+            self.assertIn('one line', reason)
+            self.assertIn('1024 bytes', reason)
+        self.assertIn('control', self.refused('agents_act', 'tell pane 7: go\nplease'))
+        self.assertIn('2048', self.refused('agents_act', 'tell pane 7: ' + 'x' * 2048))
 
 
 if __name__ == '__main__':

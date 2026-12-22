@@ -272,7 +272,7 @@ _EXAMPLES = {
         "move_tab": "move this tab to position 1",
     },
     "agents": "start codex in /abs/dir  |  wait for codex in /abs/dir to finish  |  "
-              "tell codex in /abs/dir: run the tests",
+              "tell codex in /abs/dir: run the tests  |  tell codex in pane 7: run the tests",
     "apps": "open the pdf viewer  |  play super kilix  |  hide the clock  |  set the font size to 14",
     "system": "show memory  |  show failed services  |  is curl installed?",
     "files": "find pdf files in Downloads  |  find text \"TODO\" in projects",
@@ -327,7 +327,7 @@ def _other_job(job: str, request: str) -> str | None:
     try:
         if job != "agents":
             import agents
-            if agents.parse(request, None):
+            if agents.parse(request, None) or agents.pane_message(request) is not None:
                 return "agents"
         if job != "system":
             import system_job
@@ -587,6 +587,11 @@ def run_agents_request(engine, request: str, options: Options,
     """One agents-job request, as the same record as run_request."""
     import agents
 
+    def refused(request):
+        record = {"request": request, "status": 1, "items": [], "note": agents.why_not(request)}
+        record["hint"] = _hint("agents", request, record)
+        return record
+
     def exact(request):
         message = agents.pane_message(request)
         if message is not None:
@@ -596,13 +601,12 @@ def run_agents_request(engine, request: str, options: Options,
         found = agents.exact_calls(request)
         if found:
             return run_agents_calls(request, found, options, cwd=cwd)
-        if baseline or agents.subagent_request(request):
-            return {"request": request, "status": 1, "items": [],
-                    "note": "No complete agent launch, wait or message matched the grammar."}
+        if baseline or agents.subagent_request(request) or agents.pane_directive(request):
+            return refused(request)
         try:
             check_prompt(request)
-        except ValueError as error:
-            return {"request": request, "status": 1, "items": [], "note": str(error)}
+        except ValueError:
+            return refused(request)
         return None
 
     return _recorded("agents", engine, request, options,
@@ -1035,9 +1039,10 @@ def main(argv: list[str] | None = None) -> int:
     agents_help = ("Directory resolution order: an explicit ~/ or absolute path; 'here' "
                    "(the calling pane's directory); exact entries in "
                    "~/.config/kilix-needle/dirs.json; then a unique exact checkout name "
-                   "across all scanned depths under ~/gpu_terminal or ~/research (to depth "
+                   "across all scanned depths under ~/gpu_terminal (to depth "
                    "3). Names shorter than 3 characters are not scanned. dirs.json is a "
-                   "JSON object mapping request names and aliases to absolute paths.")
+                   "JSON object mapping request names and aliases to absolute paths. "
+                   "To message one verified pane, use 'tell codex in pane 7: run the tests'.")
     parser = argparse.ArgumentParser(prog="kilix-needle" if routed else f"kilix-needle {job}",
                                      description=__doc__,
                                      epilog=agents_help if job == "agents" else None,
