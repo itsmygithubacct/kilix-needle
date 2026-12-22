@@ -331,6 +331,32 @@ class HumanLegacySessions(unittest.TestCase):
         confirm.assert_not_called()
         self.launch.assert_not_called()
 
+    def test_short_two_launch_request_needs_one_review_on_each_human_route(self):
+        from pathlib import Path
+        import ask
+        import commands_ask
+        self.enterContext(patch('agents_kilix.resolve_dir', side_effect=lambda d, **kw: Path(d)))
+        text = 'start codex in /work and grok in /other: review'
+        for answer in (False, True):
+            for route in ('direct', 'agents: ', ''):
+                with self.subTest(answer=answer, route=route):
+                    self.launch.reset_mock()
+                    if route == 'direct':
+                        record, question = self.exercise(text, answer=answer, assume_yes=True)
+                        status = record['status']
+                        self.assertEqual(len(record['items']), 2)
+                    else:
+                        jobs = ask.Jobs(lambda _: commands_ask.NoProposal(), commands_ask.NoProposal,
+                                        confirm=self.fail, agent=False, files_cwd='/project')
+                        with patch.object(ask, '_yes', return_value=answer) as question, patch('builtins.print'):
+                            status = ask.interactive(route + text, jobs)
+                    question.assert_called_once()
+                    self.assertEqual(status, int(not answer))
+                    expected = [('codex', '/work'), ('grok', '/other')] if answer else []
+                    submitted = [call.args[0] for call in self.launch.call_args_list]
+                    self.assertEqual([(v[v.index('--agent') + 1], v[v.index('--cwd') + 1])
+                                      for v in submitted], expected)
+
     def test_shows_elevated_effect_and_undo(self):
         record, confirm = self.exercise('start codex in /project', answer=True)
         self.assertIn('folder trust', confirm.call_args.args[0])
