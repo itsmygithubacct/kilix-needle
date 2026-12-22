@@ -149,6 +149,15 @@ class HumanPanes(unittest.TestCase):
                 self.assertEqual((status, questions), (0, 1))
                 self.assertEqual(len(calls), 0 if request.startswith(('list', 'show')) else 1)
 
+    def test_a_combined_inventory_respects_both_read_policies(self):
+        for guarded, allowed in (('tabs', 'panes'), ('panes', 'tabs')):
+            with self.subTest(guarded=guarded), patch.dict(policy.EFFECTS, {'list_' + guarded: policy.CONFIRM}):
+                self.assertEqual(self.exercise('list ' + allowed)[:3], (0, 0, []))
+                for text in ('show ' + guarded, 'list tabs and panes', 'list panes and tabs'):
+                    with patch('kilix.snapshot', side_effect=self.fail):
+                        self.assertEqual(self.exercise(text)[:3], (1, 1, []))
+                    self.assertEqual(self.exercise(text, answer=True)[:3], (0, 1, []))
+
 
 class HumanApps(unittest.TestCase):
     def exercise(self, text, *, answer=False, ready=True):

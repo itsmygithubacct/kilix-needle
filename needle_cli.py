@@ -190,6 +190,10 @@ def _never(_question: str) -> bool:
     return False
 
 
+_INVENTORY_HINT = ("Try 'list panes' for IDs, 'show pane ID details' for one pane, "
+                   "or 'show pane named NAME' for an exact title.")
+
+
 def run_request(engine: Engine, request: str, options: Options,
                 confirm: Callable[[str], bool] = _terminal_confirm) -> dict:
     """One request, as a record: {"request", "status", "note", "items": [...]}.
@@ -201,9 +205,11 @@ def run_request(engine: Engine, request: str, options: Options,
         # Inventory never goes through the model's action proposals.
         query = pane_inventory.parse(request)
         if query is not None:
-            if options.human and not options.agent and not ask_policy.automatic(
-                    "list_panes", exact=True, unique=True) and not options.assume_yes:
-                item = {"kind": "list_panes", "args": {}, "outcome": "would",
+            # A combined list reads one snapshot, subject to both policies.
+            effects = ["list_" + unit for unit in query.unit.split(" and ")]
+            if options.human and not options.agent and not options.assume_yes and not all(
+                    ask_policy.automatic(effect, exact=True, unique=True) for effect in effects):
+                item = {"kind": effects[0], "args": {}, "outcome": "would",
                         "summary": f"read the requested {query.unit}"}
                 if options.dry_run:
                     return {"request": request, "status": 0, "items": [item], "needs_confirmation": True}
@@ -250,7 +256,7 @@ def run_request(engine: Engine, request: str, options: Options,
                 return record
             if pane_inventory.inspection(request):
                 return {"request": request, "status": 1, "items": [],
-                        "note": "no complete pane inspection matched"}
+                        "note": "no complete pane inspection matched", "hint": _INVENTORY_HINT}
             return None
         calls, canonical = found
         # Checked and confirmed as the canonical sentence it was read as; the
@@ -389,14 +395,7 @@ def _hint(job: str, request: str, result: dict) -> str | None:
         if kinds:
             return "accepted form: " + examples[kinds[0]]
         if job == "panes" and not items:
-            # Nothing to do was read ("find the pane titled X and report its id"):
-            # this job acts on panes and reports nothing, so name what it does
-            # with the pane the request names.
-            named = re.search(r"\bpane\s+(?:titled|named|called)\s+(\"[^\"]+\"|'[^']+'|[\w.+@:-]+)", request, re.I)
-            pane = f"the pane titled {named.group(1)}" if named else "the logs pane"
-            return (f"this job acts on panes and does not report them (pane ids and titles: "
-                    f"`kilix pane list`); accepted forms: go to {pane}  |  "
-                    f"close {pane}  |  run 'make test' in {pane}  |  split right and run htop")
+            return _INVENTORY_HINT + " Use 'go to pane ID' to focus one."
         return None
     return f"accepted forms: {examples}" if examples else None
 

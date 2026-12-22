@@ -156,7 +156,10 @@ class PaneDetails(unittest.TestCase):
         for text in ("show pane 200 and close pane 100", "show pane 200 in tab 8",
                      "list all panes 100", "inspect pane 200 if ready"):
             with self.subTest(text=text):
-                self.assertEqual(self.query(text, tool="kilix_act")["status"], 1)
+                record = self.query(text, tool="kilix_act")
+                self.assertEqual(record["status"], 1)
+                self.assertIn("show pane ID details", record["hint"])
+                self.assertNotIn("close", record["hint"])
 
     def test_command_is_only_the_program_and_rendering_is_plain_text(self):
         data = desktop()
