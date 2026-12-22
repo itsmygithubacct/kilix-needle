@@ -262,3 +262,87 @@ class HumanQueries(unittest.TestCase):
             jobs.files_cwd = '/new'
             self.assertEqual(jobs.run('files', text, dry_run=False, assume_yes=True)['status'], 1)
             run.assert_not_called()
+
+
+class HumanLegacySessions(unittest.TestCase):
+    def setUp(self):
+        from pathlib import Path
+        self.pane = {'pane_id': 42, 'coding_session': {'provider': 'codex'},
+                     'activity': 'idle', 'broker': 'broker-42'}
+        def fake(name, value):
+            return self.enterContext(patch('agents_kilix.' + name, return_value=value))
+        self.caller = fake('caller_info', (8, 'broker-8', '/project'))
+        fake('resolve_dir', Path('/project'))
+        fake('find_session', self.pane)
+        fake('_listing', {'panes': [self.pane]})
+        self.launch = fake('_listing_result', {'pane': {'pane_id': 43}})
+        self.send = fake('_run', '')
+        self.tmux = fake('subprocess.run', None)
+
+    def exercise(self, text, *, answer=False, **options):
+        from unittest.mock import Mock
+        import needle_cli
+        confirm = Mock(return_value=answer)
+        record = needle_cli.run_agents_request(None, text, needle_cli.Options(human=True, **options),
+                                               confirm, cwd='/project')
+        return record, confirm
+
+    def test_trust_resume_subagent_and_multiple_actions_wait(self):
+        for text in ('start codex in /project', 'resume codex session 01a0dab8 in kilix',
+                     'create a Codex sub-agent called Doc_2 in /work/src: Review tests',
+                     'start codex in /project then wait for it to finish',
+                     'wait for codex in kilix to ask me something, then tell it: yes'):
+            with self.subTest(text=text):
+                record, confirm = self.exercise(text, assume_yes=True)
+                self.assertEqual(record['status'], 1)
+                self.assertTrue(record['needs_confirmation'])
+                self.assertEqual(confirm.call_count, 1)
+                self.launch.assert_not_called()
+                self.send.assert_not_called()
+                self.tmux.assert_not_called()
+
+    def test_failed_preflight_holds_even_the_first_launch(self):
+        record, confirm = self.exercise('start codex in /project then tell it: run tests', answer=True)
+        self.assertEqual(record['status'], 1)
+        self.assertIn('idle', record['items'][1]['reason'])
+        confirm.assert_not_called()
+        self.launch.assert_not_called()
+
+    def test_shows_elevated_effect_and_undo(self):
+        record, confirm = self.exercise('start codex in /project', answer=True)
+        self.assertIn('folder trust', confirm.call_args.args[0])
+        self.assertIn('Close the new pane 43', record['items'][0]['undo'])
+        self.assertEqual(self.launch.call_count, 1)
+
+    def test_changed_launch_target_cannot_use_consent(self):
+        self.caller.side_effect = [(8, 'original', None), (9, 'changed', None)]
+        record, _ = self.exercise('start codex in /project', answer=True)
+        self.assertEqual(record['status'], 1)
+        self.launch.assert_not_called()
+
+    def test_one_verified_message_or_wait(self):
+        for text in ('tell codex in /project: run the tests', 'wait for codex in /project to finish'):
+            record, confirm = self.exercise(text)
+            self.assertEqual((record['status'], record['items'][0]['pane']), (0, 42))
+            confirm.assert_not_called()
+            self.assertTrue(self.send.called)
+            self.send.reset_mock()
+            with patch.dict('os.environ', {'KILIX_ASK_CONFIRM': 'always'}):
+                record, confirm = self.exercise(text)
+                self.assertEqual(record['status'], 1)
+                confirm.assert_called_once()
+                self.send.assert_not_called()
+
+    def test_model_only_and_unresolved_sessions_never_auto_send(self):
+        import needle_cli
+        import agents
+        import agents_kilix
+        text = 'tell codex in /project: run the tests'
+        record = needle_cli.run_agents_calls(text, agents.exact_calls(text),
+            needle_cli.Options(human=True, assume_yes=True), confirm=lambda _: False)
+        self.assertEqual(record['status'], 1)
+        with patch('agents_kilix.find_session', side_effect=agents_kilix.AgentsError('ambiguous')):
+            record, confirm = self.exercise(text, answer=True)
+            self.assertEqual(record['status'], 1)
+            confirm.assert_not_called()
+        self.send.assert_not_called()

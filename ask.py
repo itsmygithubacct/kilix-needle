@@ -141,10 +141,10 @@ class Jobs:
         else:
             record = None
         if record is not None:
-            # A catalog action may fail after launch. Never replace its
-            # receipt with a second proposal for the compact command tools.
+            # A job can fail after acting. Never replace its receipt with
+            # another proposal for the compact command tools.
             if (self.commands is not None and not admits(job, record)
-                    and not (job == "apps" and record.get("items"))):
+                    and not record.get("items")):
                 return self.commands.run(request, dry_run=dry_run, assume_yes=assume_yes,
                                          confirm=self.confirm, human=not self.agent)
             return record

@@ -22,7 +22,7 @@ EFFECTS = {
     "install": CONFIRM, "service": CONFIRM, "power": CONFIRM,
     "run_in_pane": CONFIRM, "program": CONFIRM, "control_change": CONFIRM,
     "show": CONFIRM, "pane_stat": CONFIRM, "game": CONFIRM,
-    "subagent": CONFIRM, "resume": CONFIRM,
+    "subagent": CONFIRM, "resume": CONFIRM, "agent_trust": CONFIRM,
 }
 
 

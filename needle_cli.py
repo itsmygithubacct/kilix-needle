@@ -242,7 +242,7 @@ def run_request(engine: Engine, request: str, options: Options,
             import agents
             launch = agents.exact_calls(request)
             if launch:
-                record = run_agents_calls(request, launch, options)
+                record = run_agents_calls(request, launch, options, confirm=confirm, exact=True)
                 record["job"] = "agents"
                 return record
             if pane_inventory.inspection(request):
@@ -634,29 +634,73 @@ def run_agents_request(engine, request: str, options: Options,
         import agents
         found = agents.exact_calls(request)
         if found:
-            return run_agents_calls(request, found, options, cwd=cwd)
+            return run_agents_calls(request, found, options, cwd=cwd, confirm=confirm, exact=True)
         if baseline or agents.subagent_request(request):
             return {"request": request, "status": 1, "items": [],
                     "note": "No complete agent launch, wait or message matched the grammar."}
         return None
 
     return _recorded("agents", engine, request, options,
-                     lambda request, calls: run_agents_calls(request, calls, options, cwd=cwd),
+                     lambda request, calls: run_agents_calls(request, calls, options, cwd=cwd,
+                                                            confirm=confirm),
                      exact=exact)
 
 
+def _review_agents(record, actions, options, cwd, confirm, exact):
+    """Review the legacy CLI plan. A legacy launch also grants workspace trust."""
+    import agents_kilix
+    checked = agents_kilix.perform(actions, cwd=cwd, dry_run=True)
+    plan = [dict(entry) for entry in checked]
+    for item in plan:
+        item["summary"] = agents_kilix.summary(item)
+        if item["kind"] == "agent":
+            item["summary"] += " (accepts folder trust and bypasses approval prompts)"
+    record["items"] = plan
+    if len(plan) != len(actions) or any(item["outcome"] != "would" for item in plan):
+        record["status"] = 1
+        return False
+    action = actions[0]
+    effect = action.kind
+    if effect == "agent":
+        effect = "resume" if action.args.get("resume") else "agent_trust"
+    # Only a preflight that resolved a single existing session can waive
+    # consent. The message path also checks its broker before submitting.
+    argv = plan[0].get("argv") or []
+    unique = (len(argv) >= 3 and str(argv[2]).isdecimal()
+              and (effect == "wait" and argv[:2] == ["panes", "wait"]
+                   or effect == "tell" and argv[:2] == ["agent-control", "send"]
+                   and "--expect-broker" in argv))
+    automatic = ask_policy.mark(record, effect, exact=exact, unique=unique, count=len(actions))
+    review = options.review
+    if review and not review.matches(options.dry_run, 0, (plan, exact)):
+        record.update(status=1, items=[], note="The session plan changed. Review it again.")
+        return False
+    if options.dry_run:
+        return False
+    if not automatic and not (review and review.confirmed):
+        if not confirm(render(record) + "\nRun this plan? [y/N] "):
+            for item in plan:
+                item.update(outcome="skipped", reason="needs a person's yes")
+            record["status"] = 1
+            return False
+        # A terminal prompt can stay open while a session or directory changes.
+        current = agents_kilix.perform(actions, cwd=cwd, dry_run=True)
+        if current != checked:
+            record.update(status=1, items=[], note="The session plan changed. Review it again.")
+            return False
+    record["items"] = []
+    return True
+
+
 def run_agents_calls(request: str, calls: list, options: Options, *,
-                     cwd: str | None = None) -> dict:
+                     cwd: str | None = None, confirm=_terminal_confirm, exact=False) -> dict:
     """Interpret and perform agents-job calls.
 
-    The request is the consent (owner, 2026-09-27): an admitted request runs
-    with no second yes, from a person or an agent. Anything refused means
-    nothing in the request runs. Actions run in order and stop at the first
-    that fails.
+    Humans review elevated launches and batches. Agent callers retain their
+    existing contract. Anything refused stops the entire request.
     """
     import agents
     import agents_kilix
-    import os as _os
     record = {"request": request, "status": 0, "note": "", "items": []}
     results = agents.interpret(request, calls)
     if not results:
@@ -669,8 +713,15 @@ def run_agents_calls(request: str, calls: list, options: Options, *,
         record["items"] = [{"kind": r.kind, "outcome": "refused", "reason": r.reason}
                            for r in refused]
         return record
+    human = options.human and not options.agent
+    if human and not _review_agents(record, results, options, cwd, confirm, exact):
+        return record
     for entry in agents_kilix.perform(results, cwd=cwd, dry_run=options.dry_run):
         entry["summary"] = agents_kilix.summary(entry)
+        if human and entry["outcome"] == "done" and entry.get("pane"):
+            entry["summary"] += f" (pane {entry['pane']})"
+            if entry["kind"] == "agent":
+                entry["undo"] = f"Close the new pane {entry['pane']} when it is safe."
         record["items"].append(entry)
         if entry["outcome"] == "failed":
             record["status"] = 1
