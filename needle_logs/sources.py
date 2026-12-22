@@ -15,7 +15,7 @@ import time
 import tempfile
 from .normalize import stable_id
 from .schema import DEFAULT_MAX_BYTES, RECORD_SCHEMA
-from .terminal import plain_lines
+from .terminal import bulk_screen, plain_lines
 
 HEADER_BYTES = 1024 * 1024
 MAX_EXPANDED_BYTES = 1024 * 1024 * 1024
@@ -100,6 +100,10 @@ def _replayer():
         module = importlib.util.module_from_spec(spec)
         sys.modules[_REPLAY_MODULE] = module
         spec.loader.exec_module(module)
+        # This is Needle's private import. Other versions keep their own
+        # screen implementation, as do other users of the public package.
+        if getattr(module, "__version__", None) == "0.1.0" and hasattr(module, "Screen"):
+            module.Screen = bulk_screen(module.Screen)
         return module.clean_bytes
     except (ImportError, OSError, AttributeError, SyntaxError):
         for name in [key for key in sys.modules if key.split(".")[0] == _REPLAY_MODULE]:
