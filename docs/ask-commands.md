@@ -193,6 +193,17 @@ punctuation. Quote paths with literal final punctuation: `start codex in
 "/projects/sample."`. Internal dots and explicit `.` or `..` path components
 remain unchanged. `kick off a Codex session` is also an explicit launch form.
 
+In launch requests, `here`, `in .`, `in this repo` and `in the current project`
+mean the calling directory. Spell out a different root if needed. Paths
+beginning with `./` or `../` are relative to the caller. Supply a direction
+for a new split. `open a new pane on the left and launch Codex in ./src`
+is one launch. An existing pane such as "the left pane" is ambiguous here.
+
+`Start Codex using gpt-6 in a new pane to the left of this one` keeps both
+the model and the direction. Use `with prompt "Read  Notes"` or `with the
+task: Read the notes. Check the links.` for a task. `Without an initial task`
+requests an idle launch. Giving both instructions is a conflict.
+
 Agent launches in this shared command contract use bounded wording. `kick off`
 is a launch synonym with the same named-agent and explicit-field rules as
 `start` and `launch`; complete courtesy suffixes are supported outside literal arguments. For launches

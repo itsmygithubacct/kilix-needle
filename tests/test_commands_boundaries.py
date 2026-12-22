@@ -39,6 +39,61 @@ class CommandBoundaries(unittest.TestCase):
         self.check('Open /documents/guide.v3.pdf.',
                    [call('open_app', app='kilix-pdf', file_path='/documents/guide.v3.pdf')])
 
+    def test_start_where_and_how_the_user_named(self):
+        for operation, models in contract._MODELS.items():
+            agent = operation.removeprefix('start_')
+            for local in ('in the current project', 'in this repo', 'in .', 'in ./',
+                          'in the current working directory', 'in the same folder as this pane'):
+                self.check(f'launch {agent} in a new tab {local}', [call(operation, place='tab')])
+                self.refuse(f'launch {agent} {local} in /work/other')
+            for model in models:
+                for how in (f'using {model} in a new pane to the left of this one',
+                            f'in a left split --model {model}',
+                            f'in a pane left of the current pane using model {model}'):
+                    text = f'start {agent} {how} in /work/birch with the task "Read  Notes"'
+                    with self.subTest(text=text):
+                        self.check(text, [call(operation, directory='/work/birch',
+                                               place='left', model=model, task='Read  Notes')])
+                        self.refuse(text + ' if idle')
+            self.check(f'open a new pane on the left and launch {agent} in /opt/birch',
+                       [call(operation, directory='/opt/birch', place='left')])
+            self.check(f'open a split below this pane running {agent} here',
+                       [call(operation, place='down')])
+            self.check(f'open a new tab and start an interactive {agent} coding-agent session in .',
+                       [call(operation, place='tab')])
+
+    def test_a_prompt_or_an_explicitly_idle_launch(self):
+        for request in ('open a new tab and run codex here. Do not give it a task.',
+                        'start codex in a new tab here without an initial task',
+                        'launch codex in this project in a new tab, no initial prompt'):
+            self.check(request, [call('start_codex', place='tab')])
+        self.check('start codex in /src/maple. Do not give it a task.',
+                   [call('start_codex', directory='/src/maple')])
+        text = 'Read the notes. Check  IDs.'
+        for request in (f'start codex in . with the task: {text}',
+                        f'start codex in this project with prompt: {text}',
+                        f'start codex with an initial task of "{text}" in the current directory'):
+            self.check(request, [call('start_codex', task=text)])
+        self.check('open a new tab with codex in ./src, initial prompt: ' + text,
+                   [call('start_codex', place='tab', directory='./src', task=text)])
+
+    def test_launch_refuses_conflicts_existing_targets_and_unknown_words(self):
+        for request in ('start codex in the left pane', 'start codex in the pane below',
+                        'open the right pane with codex', 'start codex in a new pane',
+                        'start codex in the project root', 'start codex in a split next to pane 27',
+                        'open a split above and start codex in a new tab', 'start codex in . or /map',
+                        'start codex in . in the current project', 'start codex in a new tab at noon',
+                        'start codex in this project but do not give it a task or a model',
+                        'start codex in a left pane using gpt-6 --model gpt-6.1-sol',
+                        'start codex here with prompt "act" with no task',
+                        'open a tab with codex and do not give it a task if busy',
+                        'open a new tab for codex in .: check it; then close pane 19',
+                        'start codex in a new tab with prompt "read this" if it exists'):
+            with self.subTest(request=request):
+                self.refuse(request)
+        bad = 'start codex in a new pane above using unknown-model'
+        self.assertFalse(contract.admit(bad, contract.exact_calls(bad) or []).actions)
+
     def test_pdf_aliases_and_relative_literals(self):
         for path in ('Notes.v3.PDF', './notes.pdf', '../plans/part-3.pdf', 'docs/a.pdf', '~/docs/a.pdf'):
             wanted = [call('open_app', app='kilix-pdf', file_path=path)]

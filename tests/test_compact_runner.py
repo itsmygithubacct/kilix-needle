@@ -289,6 +289,21 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(argv[-2:],['--',str(path)])
         self.assertIn('KILIX_APP_AUTO_INSTALL=0',argv)
 
+    def test_relative_launch_directory_is_a_path_and_never_an_alias(self):
+        target=self.root/'docs'
+        target.mkdir()
+        request='launch codex in ./docs in a new pane to the left of this one using gpt-6'
+        ak.resolve_dir.return_value=target
+        step=self.run_request(request,dry_run=True)['items'][0]['step']
+        ak.resolve_dir.assert_called_once_with(str(target),cwd=str(self.root))
+        self.assertEqual(step['params']['cwd'],str(target))
+        self.assertEqual(step['params']['direction'],'left')
+        self.assertEqual(step['params']['model'],'gpt-6')
+        self.assertFalse(step['params']['trust_folder'])
+        with self.assertRaisesRegex(runner.WorkflowError,'directory'):
+            self.run_request('start codex in ./absent')
+        self.assertEqual(self.mutations(),[])
+
     def test_relative_pdf_uses_the_callers_directory_in_both_plan_and_launch(self):
         path=self.root/'Maps'/'May 1.pdf'
         path.parent.mkdir()

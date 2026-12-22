@@ -67,6 +67,13 @@ _DIRECTORY = r'(?:"(?:[^"\\]|\\.)+"|~?/[^\s;,?]+)'
 _LOCATION = re.compile(r'\b(?:working\s+)?(?:in|at|inside|within)\s+(?P<path>'+_DIRECTORY+r')|'
                        r'\bwith\s+(?P<working>'+_DIRECTORY+r')\s+as\s+(?:(?:its|the)\s+)?working\s+directory|'
                        r'\b(?P<here>here|in (?:the )?(?:current directory|current folder|this folder|this directory))\b', re.I)
+# The agents job treats "this repo" and "this project" as the caller's
+# directory. Nothing here infers a repository root or a named project.
+_LAUNCH_HERE = (r'\b(?:in|inside|within|at|for)\s+(?:(?:this|(?:the\s+|my\s+)?current)\s+'
+                r'(?:(?:working\s+)?(?:directory|folder)|project|repo|repository)'
+                r'|the\s+same\s+(?:directory|folder)\s+as\s+this\s+pane|(?:the\s+)?cwd)\b'
+                r'|\b(?:in|at)\s+\./?(?=$|[\s,;:])')
+_LAUNCH_LOCATION = re.compile(_LAUNCH_HERE + '|' + _LOCATION.pattern, re.I)
 # Models the compact contract admits for each agent (see _canonical).
 _MODELS = {'start_claude': ('sonnet', 'opus'), 'start_codex': ('gpt-6.1-sol', 'gpt-6')}
 _MODEL_NAME = r'[A-Za-z0-9][A-Za-z0-9._/-]*'
@@ -84,7 +91,9 @@ _PLACEMENTS = [
 # both ways and is not a reading.
 _COMPACT_NO_TASK = re.compile(
     r'(?:\s+with\s+no\s+task\b(?:\s+or\s+(?:initial\s+)?prompt\b)?'
-    r'|(?:[;,.]\s*|\s+)leave\s+the\s+session\s+open\b)\s*[.!]?\s*$',
+    r'|(?:[;,.]\s*|\s+)leave\s+the\s+session\s+open\b'
+    r'|(?:[;,.]\s*|\s+)(?:(?:and|but)\s+)?do\s+not\s+give\s+it\s+(?:an?|any)\s+'
+    r'(?:initial\s+)?(?:task|prompt))\s*[.!]?\s*$',
     re.I)
 _CLAUDE_CODE_NOUN = re.compile(
     r'\s+(?:(?:kilix\s+)?pane|(?:coding\s+)?(?:client|session|workspace|agent|instance|worker))\b',
@@ -156,8 +165,9 @@ def _without_courtesy(text):
         text = text[:match.start()]
 
 
-def _take_location(text, gap=' ', *, sentence_end=False):
-    matches = [m for m in _LOCATION.finditer(text) if _outside_quotes(text, m.start())]
+def _take_location(text, gap=' ', *, sentence_end=False, launch=False):
+    locations = _LAUNCH_LOCATION if launch else _LOCATION
+    matches = [m for m in locations.finditer(text) if _outside_quotes(text, m.start())]
     if len(matches) > 1:
         return None, None
     if not matches:
@@ -185,7 +195,10 @@ def _take_location(text, gap=' ', *, sentence_end=False):
             if choice is not None and len(found) > 1:
                 choice['ambiguous'] = True
             raw, end = found[-1] if choice is not None and choice['shortest'] else found[0]
-    directory = _literal(raw, sentence_end=sentence_end and end==len(text.rstrip())) if raw else 'here'
+    ends_clause = sentence_end and end == len(text.rstrip())
+    if launch and _COMPACT_NO_TASK.fullmatch(text[end:]):
+        ends_clause = True
+    directory = _literal(raw, sentence_end=ends_clause) if raw else 'here'
     if not directory:
         return None, None
     return text[:match.start()] + gap + text[end:], directory
@@ -393,7 +406,7 @@ def _extended_agent_calls(request, *, closed_payload=False, _meta=None):
         rest = without_courtesy
         # Removed spans leave a NUL gap that no model phrase can cross.
         # Requests never contain NUL: exact_calls refuses control characters.
-        rest, directory = _take_location(rest, gap=' \0 ', sentence_end=sentence_end)
+        rest, directory = _take_location(rest, gap=' \0 ', sentence_end=sentence_end, launch=True)
         if rest is None:return None
         located = directory is not None
         if front_directory is not None:
@@ -626,14 +639,18 @@ _F_HERE = re.compile(r'\bin\s+(?:this|the\s+current|my\s+current)\s+(?:directory
 _F_SIDE = {'right': 'right', 'right-hand': 'right', 'left': 'left', 'left-hand': 'left', 'up': 'up', 'upper': 'up',
            'top': 'up', 'above': 'up', 'down': 'down', 'lower': 'down', 'bottom': 'down', 'below': 'down',
            'underneath': 'down', 'beneath': 'down'}
+_F_ANCHOR = r'(?:me|this\s+(?:pane|one)|the\s+current\s+(?:pane|one))'
 _F_PLACE = re.compile(
-    r'(?:(?:and\s+)?put\s+it\s+)?(?:(?:in|into|as|using|use|with|on|open\s+it\s+in)\s+)?(?:(?:a|an|the)\s+)?(?:new\s+)?(?:kilix\s+)?'
+    r'(?:(?:and\s+)?put\s+it\s+)?(?:(?:in|into|as|using|use|with|on|open\s+it\s+in)\s+)?'
+    # "The left pane" may already exist. This operation creates a split.
+    r'(?:(?:a|an|the(?=\s+new\b))\s+)?(?:new\s+)?(?:kilix\s+)?'
     r'(?:(?P<adj>right-hand|left-hand|right|left|up|down|upper|lower|top|bottom)\s+(?:split|pane)'
     r'|(?:split|pane)\s+(?:(?:to|on)\s+(?:the\s+|my\s+)?)?(?P<after>right|left|above|below|underneath|beneath|up|down)'
-    r'(?:\s+(?:me|this\s+(?:pane|one)|the\s+current\s+(?:pane|one)))?)\b'
-    r'|\b(?:on|to)\s+(?:the\s+|my\s+)(?P<side>right|left)\b'
+    rf'(?:\s+(?:of\s+)?{_F_ANCHOR})?)\b'
+    rf'|\b(?:on|to)\s+(?:the\s+|my\s+)(?P<side>right|left)(?:\s+of\s+{_F_ANCHOR})?\b'
     r'|\b(?P<tab>(?:in\s+)?(?:a\s+)?(?:(?:new|fresh)\s+)?(?:kilix\s+)?tab)\b', re.I)
 _F_MODEL = re.compile(r'(?:\b(?:with|using|on)\s+(?:the\s+)?model\s+|\b(?:and\s+)?(?:set|switch)\s+the\s+model\s+to\s+'
+                      r'|\busing\s+|(?<!\S)--model(?:=|\s+)|\bmodel\s*=\s*'
                       r'|\b(?:and\s+)?use\s+(?:the\s+)?model\s+|\bmodel\s+)(' + _MODEL_NAME + r')', re.I)
 _F_AGENT = re.compile(r'\b(claude)(?:\s+code)?\b|\b(codex)\b', re.I)
 _F_APP = re.compile(r'\b(?:kilix[\s-])?(?:(?P<pdf>pdf\s+(?:viewer|reader)|kilix-pdf(?:\s+(?:viewer|reader))?)'
@@ -657,15 +674,21 @@ _A = r'\0a(?:claude|codex)\0'
 _D = r'\0d\d+\0'
 _T = r'\0t\d+\0'
 _X = r'\0x[\w-]+\0'
-_F_ART = r'(?:(?:a|an|the|one)\s+)?(?:(?:new|fresh)\s+)?'
-_F_NOUN = r'(?:\s+(?:coding\s+)?(?:session|agent|instance|client|worker))?'
-_F_LAUNCH_HEAD = (r'(?:(?:start(?:\s+up)?|launch|open(?:\s+up)?|run|begin|bring\s+up|fire\s+up|spin\s+up|kick\s+off|boot\s+up'
+_F_ART = r'(?:(?:a|an|the|one)\s+)?(?:(?:new|fresh)\s+)?(?:interactive\s+)?'
+_F_NOUN = r'(?:\s+(?:coding[ -]agent\s+session|(?:coding\s+)?(?:session|agent|instance|client|worker)))?'
+_F_AGENT_HEAD = (r'(?:(?:start(?:\s+up)?|launch|open(?:\s+up)?|run|begin|bring\s+up|fire\s+up|spin\s+up|kick\s+off|boot\s+up'
                   r'|give\s+me|get\s+me|put|create|i\s+need|i\s+want|i\s+would\s+like|i[\'’]d\s+like)\s+' + _F_ART + _A + _F_NOUN +
                   r'|(?:get|let[\'’]?s\s+get|have|i\s+need|i\s+want|i\s+would\s+like|i[\'’]d\s+like)\s+' + _F_ART + _A
                   + _F_NOUN + r'\s+(?:going|running|started|up\s+and\s+running)'
                   r'|(?:a\s+)?(?:new|fresh)\s+' + _A + _F_NOUN + r')')
-_F_TASK = (r'(?:(?:(?:with|and\s+give\s+it|give\s+it|and\s+hand\s+it|hand\s+it|and)\s+)?(?:(?:the|a|this)\s+)?'
-           r'(?:(?:first|initial)\s+)?task(?:\s*:)?\s*' + _T + r'|\.\s*task\s*:\s*' + _T + r')')
+# Placement first still describes a single launch. A second placement in
+# the same request is rejected by the duplicate slot check.
+_F_PLACE_HEAD = (r'(?:open|start|create|launch)\s+\0p\w+\0\s+'
+                 r'(?:with|running|for|and\s+(?:start|launch|run))\s+' + _F_ART + _A + _F_NOUN)
+_F_LAUNCH_HEAD = r'(?:' + _F_AGENT_HEAD + r'|' + _F_PLACE_HEAD + r')'
+_F_TASK = (r'(?:(?:(?:with|and\s+give\s+it|give\s+it|and\s+hand\s+it|hand\s+it|and)\s+)?(?:(?:the|an?|this)\s+)?'
+           r'(?:(?:first|initial)\s+)?(?:task|prompt|instructions?)(?:\s+of|\s*:)?\s*' + _T +
+           r'|\.\s*(?:task|prompt|instructions?)\s*:\s*' + _T + r')')
 _F_SLOT = r'(?:' + _D + r'|\0p\w+\0|\0m\d+\0|' + _F_TASK + r')'
 _F_SEP = r'(?:\s*,?\s*(?:please|for\s+me)\s*,?\s*|\s*,\s*(?:and\s+)?|\s+and\s+|\s*)'
 _F_LAUNCH = re.compile(_F_LAUNCH_HEAD + r'(?:' + _F_SEP + _F_SLOT + r')*')
@@ -714,12 +737,10 @@ _F_MESSAGE = re.compile(
 # token at its end and is never read for words (see _marked_parts).
 _U = r'\0u\d+\0'
 _F_TASK_MARK = (r'(?:\s*[.,;]?\s*(?:(?:the|its|your|initial|first)\s+)*(?:task|instructions?|prompt)\s*:'
-                r'|\s*(?:,\s*)?(?:and\s+)?(?:give\s+it|hand\s+it|with)\s+(?:the|this|these|a)\s+(?:following\s+)?(?:task|instructions?)\s*:'
+                r'|\s*(?:,\s*)?(?:and\s+)?(?:give\s+it|hand\s+it|with)\s+'
+                r'(?:(?:the|this|these|an?)\s+)?(?:(?:following|initial)\s+)?(?:task|instructions?|prompt)\s*:'
                 r'|\s*:)\s*' + _U)
-# "Open a new Kilix tab with Claude in /w and give it the task: ...": the tab first.
-_F_TAB_HEAD = (r'(?:open|start|create|launch)\s+\0ptab\0\s+(?:with|running|for)\s+(?:(?:a|an)\s+)?(?:(?:new|fresh)\s+)?'
-               + _A + _F_NOUN)
-_F_LAUNCH_U = re.compile(r'(?:' + _F_LAUNCH_HEAD + r'|' + _F_TAB_HEAD + r')(?:' + _F_SEP + _F_SLOT + r')*' + _F_TASK_MARK)
+_F_LAUNCH_U = re.compile(_F_LAUNCH_HEAD + r'(?:' + _F_SEP + _F_SLOT + r')*' + _F_TASK_MARK)
 # What may follow a path that ends its sentence in a head: the marker.
 _F_MARKER_AFTER = re.compile(r'\s*(?:(?:the|its|your|initial|first)\s+)*(?:task|instructions?|prompt|message|text)\s*:\s*', re.I)
 _F_MSG_INTRO = (r'(?:with|saying|exactly|verbatim|this|the\s+following(?:\s+(?:message|text|note|instructions?))?'
@@ -869,6 +890,10 @@ def _frame_calls(clause, payload=None):
     words = re.sub(r'\bfor\s+\0L(?P<index>\d+)\0', located, words, flags=re.I)
     if refused or re.search(r'\0L\d+\0', words):
         return None
+    # Only launch shapes can take the additional local project wording.
+    local_launch = any(not _F_HERE.fullmatch(m[0]) for m in re.finditer(_LAUNCH_HERE, words, re.I))
+    if local_launch:
+        words = re.sub(_LAUNCH_HERE, lambda found: token('d', 'here'), words, flags=re.I)
     words = _F_HERE.sub(lambda found: token('d', 'here'), words)
 
     # 4. Placement, model, agent and application.
@@ -902,7 +927,8 @@ def _frame_calls(clause, payload=None):
     # "..., with no initial task", "It does not need an initial task.": a
     # launch that states it has no task (and no model, when it says so).
     no_task = re.search(r'(?:\s*[;,.]\s*|\s+)(?:(?:and|with)\s+)?(?P<model>no\s+model\s+override\s+and\s+)?'
-                        r'(?:no\s+(?:initial\s+)?task|it\s+(?:does\s+not|doesn[\'’]t)\s+need\s+(?:an?\s+)?(?:initial\s+)?task'
+                        r'(?:(?:no|without\s+(?:an?|any))\s+(?:initial\s+)?(?:task|prompt)'
+                        r'|it\s+(?:does\s+not|doesn[\'’]t)\s+need\s+(?:an?\s+)?(?:initial\s+)?task'
                         r'|do\s+not\s+give\s+it\s+(?:a|any)\s+(?:initial\s+)?task)(?=[.!]*$)', body, re.I)
     if no_task:
         body = body[:no_task.start()]
@@ -914,6 +940,8 @@ def _frame_calls(clause, payload=None):
     tokens = re.findall(r'\0([a-z])([\w-]+)\0', body)
     kinds = [kind for kind, _ in tokens]
     if any(kinds.count(kind) > 1 for kind in 'dpmtf'):
+        return None
+    if local_launch and not (_F_LAUNCH_U if payload is not None else _F_LAUNCH).fullmatch(folded):
         return None
     if payload is not None:
         return _marked_frame(body, tokens, values)
@@ -1106,7 +1134,17 @@ def _read_calls(request, *, _depth=0, _bare=False):
         # and nothing it names left unused. Imported here: commands_suggest
         # imports this module.
         import commands_suggest
-        if commands_suggest.refusal(request, calls) is not None or _two_sessions(calls):
+        checked = request
+        if (len(calls) == 1 and calls[0]['name'].startswith('start_')
+                and 'task' not in calls[0]['arguments']):
+            # A matched negative *about the initial task* on an idle launch
+            # has already been consumed. Check every other word as usual.
+            checked, _idle = _without_idle_clause(request)
+            if parts[0][1].get('located') and 'directory' not in calls[0]['arguments']:
+                # A standalone dot was read as the local directory. The
+                # suggestion checker otherwise sees an unfinished "in".
+                checked = re.sub(r'\b(?:in|at)\s+\.\s*$', 'here', checked, flags=re.I)
+        if commands_suggest.refusal(checked, calls) is not None or _two_sessions(calls):
             return None
     if _depth == 0 and _pane_mixed(calls):
         return None

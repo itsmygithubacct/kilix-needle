@@ -154,7 +154,16 @@ class Host:
                     'title':a['app'],'placement':'new-tab'}
             step.update(kind='app',operation='pane.open',params=params)
         elif action.kind=='agent':
-            directory=str(ak.resolve_dir(a['dir'],cwd=cwd))
+            said=a['dir']
+            if said=='.' or said.startswith(('./','../')):
+                # An explicit relative path cannot be a repository alias.
+                if not cwd or not Path(cwd).is_absolute():
+                    raise WorkflowError("a relative launch needs the calling pane's directory")
+                path=Path(cwd)/said
+                if not path.is_dir():
+                    raise WorkflowError('the requested relative directory is unavailable')
+                said=str(path)
+            directory=str(ak.resolve_dir(said,cwd=cwd))
             place=a.get('place','tab')
             params={'agent':a['agent'],'cwd':directory,'title':a['agent']+' · '+Path(directory).name,
                     'placement':'new-tab' if place=='tab' else 'split','trust_folder':False}
