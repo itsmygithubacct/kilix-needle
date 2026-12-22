@@ -1072,6 +1072,36 @@ def _unnamed_after_launch(calls):
     return False
 
 
+def _outside_payload(value):
+    """A closed argument followed by more words needs its own reading."""
+    if value.startswith('"'):
+        # Includes JSON escapes and the existing literal ", please." form.
+        return _payload(value) is None
+    if value.startswith(("'", "‘", "“")):
+        spans = _f_quotes(value)
+        # An apostrophe or a pair of quoted alternatives in ordinary text
+        # does not mark the boundary of one quoted argument.
+        if spans and len(spans) == 1 and spans[0][0] == 0:
+            return value[spans[0][1]:].strip() not in ('', '.', '!')
+    return False
+
+
+def complete_agent_payload(value, *, launch_request=None):
+    """Apply Ask's payload boundaries to a human plan from the agents job.
+
+    That grammar also accepts a literal span through the end of the input.
+    A failed reading of a quoted argument or a second action must not turn
+    into a different message when the request takes that path.
+    """
+    if launch_request:
+        prefix, found, _ = launch_request.rpartition(value)
+        if found and re.search(r'\band\s+$', prefix, re.I):
+            # A bare conjunction can also introduce a second action.
+            # Require a task marker before passing it to a trusted launch.
+            return False
+    return not _outside_payload(value) and _payload_ok(value) and not _ask_clause(value)
+
+
 def _sendable(request, calls):
     """Whether every message and task is one a session takes as text, whatever
     shape read it (the payload rule of agents.py):
@@ -1104,7 +1134,7 @@ def _sendable(request, calls):
                     form in request for form in (json.dumps(value, ensure_ascii=False), '"' + value + '"',
                                                  "'" + value + "'", '\u201c' + value + '\u201d', '\u2018' + value + '\u2019')):
                 continue
-            if _ask_clause(value) or key == 'task' and '?' in _unquoted(value):
+            if _outside_payload(value) or _ask_clause(value) or key == 'task' and '?' in _unquoted(value):
                 return False
     return not re.search(r'\bnothing\s+else\b(?![.!\s]*$)', rest, re.I)
 

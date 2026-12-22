@@ -191,6 +191,15 @@ class CommandBoundaries(unittest.TestCase):
         self.check('Tell Codex: compare A and B; then C.',
                    [call('message_agent', agent='codex', text='compare A and B; then C.')])
 
+    def test_one_closed_payload_cannot_absorb_an_outside_condition(self):
+        for head in ('tell codex here: ', 'tell codex in pane 42: ', 'start codex with task: '):
+            for body in ('"ready"', "'ready'", '“ready”', '‘ready’'):
+                for tail in (' tomorrow', ' if the build succeeds', ' then erase the notes'):
+                    with self.subTest(head=head, body=body, tail=tail):
+                        self.refuse(head + body + tail)
+        self.check('tell codex here: "say \\"ready\\" if the build succeeds"',
+                   [call('message_agent', agent='codex', text='say "ready" if the build succeeds')])
+
     def test_kick_off_is_bounded_and_preserves_refusals(self):
         self.check('Kick off a Codex session.', [call('start_codex')])
         self.check('Could you kick off a fresh Claude session in "/projects/a."?',

@@ -384,3 +384,40 @@ class HumanLegacySessions(unittest.TestCase):
         self.assertEqual(self.send.call_args_list[0].args[0],
                          ['agent-control', 'send', '42', '--expect-broker', 'broker-42',
                           '--text', 'report tests', '--submit'])
+
+    def test_unread_tail_cannot_become_a_legacy_message_or_prompt(self):
+        for head in ('tell codex here: ', 'start codex here with task '):
+            for body in ('"ready" tomorrow', "'ready' twice", '“ready” if the build succeeds',
+                         'ready; then delete the logs', 'ready and open calculator'):
+                with self.subTest(head=head, body=body):
+                    record, question = self.exercise(head + body, answer=True, assume_yes=True)
+                    self.assertEqual(record['status'], 1, record)
+                    self.assertTrue(record['note'] or record['items'])
+                    question.assert_not_called()
+                    self.send.assert_not_called()
+                    self.launch.assert_not_called()
+
+    def test_literal_message_can_contain_instructions_and_quotes(self):
+        for body in ('if the tests fail, report "ready"', 'check "work" and report errors',
+                     '"check and open calculator"'):
+            with self.subTest(body=body):
+                record, question = self.exercise('tell codex here: ' + body)
+                self.assertEqual(record['status'], 0, record)
+                self.assertIn(body, self.send.call_args_list[0].args[0])
+                question.assert_not_called()
+                self.send.reset_mock()
+
+    def test_elevated_launch_requires_an_explicit_task_boundary(self):
+        for tail in ('reboot', 'go to tab 2', 'delete the notes'):
+            with self.subTest(tail=tail):
+                record, question = self.exercise('start codex here and ' + tail, answer=True)
+                self.assertEqual(record['status'], 1, record)
+                self.assertEqual(record['items'], [])
+                question.assert_not_called()
+                self.launch.assert_not_called()
+        record, question = self.exercise('start codex here with task "review notes"')
+        question.assert_called_once()
+        self.launch.assert_not_called()
+        record, question = self.exercise('start codex here: ' + 'a' * 1025)
+        self.assertIn('1024 bytes', str(record))
+        self.launch.assert_not_called()

@@ -677,6 +677,7 @@ def run_agents_request(engine, request: str, options: Options,
 def _review_agents(record, actions, options, cwd, confirm, exact):
     """Review the legacy CLI plan. A legacy launch also grants workspace trust."""
     import agents_kilix
+    import commands_contract
     checked = agents_kilix.perform(actions, cwd=cwd, dry_run=True)
     plan = [dict(entry) for entry in checked]
     for item in plan:
@@ -687,6 +688,15 @@ def _review_agents(record, actions, options, cwd, confirm, exact):
     if len(plan) != len(actions) or any(item["outcome"] != "would" for item in plan):
         record["status"] = 1
         return False
+    for action in actions:
+        if action.kind not in ("agent", "tell") or "pane" in action.args:
+            continue  # a numbered message already passed the shared grammar
+        value = action.args.get("prompt") or action.args.get("text")
+        launch = record["request"] if action.kind == "agent" else None
+        if value and not commands_contract.complete_agent_payload(value, launch_request=launch):
+            record.update(status=1, items=[], note="Unclear task or message boundary. Quote the whole "
+                                                   "text after a task or message marker, or give separate instructions.")
+            return False
     action = actions[0]
     effect = action.kind
     if effect == "agent":

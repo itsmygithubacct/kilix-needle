@@ -309,6 +309,10 @@ The explicit `agents` job uses a different launcher that grants folder
 trust and requests approval bypass. For people, it shows those effects
 and waits for a yes. A resume, a fresh subagent or a batch also waits.
 An exact wait or message to one verified session runs directly.
+Use an explicit task marker for a launch, for example
+`start codex here with task "review the build"`. A bare `and` can introduce
+a second action. Words after a quoted task or message need a complete
+reading too. Quote the whole payload to include instructions in it.
 For MCP and `--agent`, an admitted agents request keeps its original
 authorization and needs no extra `confirm_risky` argument.
 The checks require every proposed action and argument to match the request,
