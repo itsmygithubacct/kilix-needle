@@ -121,6 +121,7 @@ class PaneDetails(unittest.TestCase):
             ("list id, title and command for panes 302, 100 and 200", [302, 100, 200]),
             ("list panes 301 and pane 302 with their ids, titles, and commands", [301, 302]),
             ('list panes named "editor and tests" and "100" (id, title, command)', [301, 302]),
+            ("list panes titled ‘100’ and “editor and tests” with their commands", [302, 301]),
             ('show the id, title, command of the panes titled htop, editor and "100"', [201, 200, 302]),
             ("list all panes including id title and command", [100, 200, 201, 300, 301, 302]),
         ):
@@ -133,7 +134,8 @@ class PaneDetails(unittest.TestCase):
         data = desktop()
         data[0]["tabs"][2]["windows"][1]["title"] = "EDITOR"
         for text in ("show pane named editor", "show panes 200 and 988",
-                     "show panes named htop and edit", "show pane named vim"):
+                     "show panes named htop and edit", "show pane named vim",
+                     "show pane named ‘htop ’", "show panes named “htop” and “ｅditor”"):
             with self.subTest(text=text):
                 result = self.query(text, data)
                 self.assertEqual(result["status"], 1)
@@ -146,6 +148,7 @@ class PaneDetails(unittest.TestCase):
                      "show panes 100 and rename tab 4", "list panes 101,",
                      "list id, title and secret for panes 100 and 200",
                      "list panes named 'unterminated", "list panes 100 or 200",
+                     "list panes called ‘editor”", "show pane titled “editor” if ready",
                      "show pane 301 details except command", "show pane 100 and 200",
                      "show pane 100 and quit", "show pane 301 if it exists",
                      "show the pane on the right", "show pane 301 last 5 lines"):

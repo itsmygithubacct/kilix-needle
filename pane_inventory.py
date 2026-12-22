@@ -30,7 +30,9 @@ _PANES = re.compile(r"(?P<all>all\s+)?(?:the\s+)?(?:kilix\s+)?(?P<unit>panes?)\b
 _REPEAT = re.compile(r"pane\s+", re.I)
 _ID = re.compile(r"(?:(?:id|number)\s+|#)?([1-9][0-9]{0,8})\b", re.I)
 _BY_NAME = re.compile(r"(?:named|titled|called|labelled|labeled)\s+", re.I)
-_TITLE = re.compile(r"""(?:"([^"\n]+)"|'([^'\n]+)'|`([^`\n]+)`|([\w@+-]+(?:\.[\w@+-]+)*))""")
+_TITLE = re.compile(
+    r"""(?:"([^"\n]+)"|'([^'\n]+)'|`([^`\n]+)`|“([^”\n]+)”|‘([^’\n]+)’"""
+    r"|(?P<bare>[\w@+-]+(?:\.[\w@+-]+)*))")
 _SEPARATOR = re.compile(_JOIN, re.I)
 
 
@@ -44,7 +46,7 @@ def _targets(text: str) -> tuple[int | str, ...] | None:
         if not match:
             return None
         value = next(group for group in match.groups() if group is not None)
-        if not value.strip() or names and match[4] and value.casefold() in ("and", "or"):
+        if not value.strip() or names and match["bare"] and value.casefold() in ("and", "or"):
             return None
         values.append(value if names else int(value))
         if match.end() == len(text):
