@@ -86,6 +86,12 @@ Raw pane recordings with terminal controls use the pinned
 `kilix-transcript-clean` screen replayer. Replayed lines span the recorded
 snapshot and carry `origin.replay`; they do not have exact single-line byte
 origins. Their role stays unknown: rendered labels never establish a speaker.
+For small, uncompressed raw recordings outside the full-history index,
+MCP verifies the snapshot bytes before reusing a complete cached replay.
+Appending output can redraw earlier lines, so changed recordings are replayed
+from the beginning. Printable ASCII runs that fit on a row are written in
+batches. The replayer still handles margins, Unicode and control sequences.
+
 The Session Logs TUI (`kilix-session-log`, also in `kilix-session-center`) lists
 all three transcript tiers by recency, uses readable names, and filters by name,
 directory, command, ID or tier. Its preview retains a bounded tail in memory.

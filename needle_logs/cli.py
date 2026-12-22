@@ -148,8 +148,11 @@ def read(arguments: dict, *, render: bool = False) -> dict:
                     source_result = library.refresh(item, binding=resolved if session and "root" in resolved else None)
                 else:
                     from .sources import read_source
-                    source_result = (read_source(path, provider, binding=resolved)
-                                     if session and "root" in resolved else read_source(path, provider))
+                    config = facts.VERSION + ":record-v1:" + provider
+                    options = {"binding": resolved} if session and "root" in resolved else {}
+                    if provider == "raw":
+                        options["reuse_raw"] = lambda source: index.cached_replay(source, config)
+                    source_result = read_source(path, provider, **options)
                 actual_provider = source_result["source"]["provider"]
                 if actual_provider != provider:
                     return _error("source_mismatch",
@@ -161,9 +164,9 @@ def read(arguments: dict, *, render: bool = False) -> dict:
                     return _error("source_mismatch", "resolved session does not match source", 1)
                 if session:
                     check_binding(resolved)
-                if not indexed:
+                reused = not indexed and source_result.get("index_action") == "cached"
+                if not indexed and not reused:
                     events = facts.extract(source_result["records"])
-                    config = facts.VERSION + ":record-v1:" + str(source_result["source"].get("provider", provider))
                     index.put(source_result, events, config=config)
                 source_id = source_result["source"]["source_id"]
                 limit = arguments.get("limit", 20)
@@ -182,6 +185,9 @@ def read(arguments: dict, *, render: bool = False) -> dict:
                     else:
                         result = query.list_events(index, source_id, limit=limit, kind=arguments.get("kind"),
                                                    since_cursor=arguments.get("since_cursor"), reserve=reserve)
+                if reused and (result["source"]["generation"] != source_result["source"]["generation"]
+                               or result["pipeline"]["config"] != config):
+                    return _error("source_changed", "recording changed during the cached read. Retry the request.", 1)
                 result["errors"] = source_result.get("errors", [])
             coverage = result.get("coverage", {})
             partial = bool(result.get("errors")) or not coverage.get("complete", False)

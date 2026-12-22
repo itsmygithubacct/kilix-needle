@@ -78,6 +78,7 @@ def _adapt_record(adapter, provider: str, row: dict, coverage: dict) -> dict:
 
 
 _REPLAY_MODULE = "_needle_pinned_transcript_clean"
+_REPLAY_VERSION = "0.1.0"  # screen layout and record-v1:raw cache contract
 
 
 def _replayer():
@@ -102,7 +103,7 @@ def _replayer():
         spec.loader.exec_module(module)
         # This is Needle's private import. Other versions keep their own
         # screen implementation, as do other users of the public package.
-        if getattr(module, "__version__", None) == "0.1.0" and hasattr(module, "Screen"):
+        if getattr(module, "__version__", None) == _REPLAY_VERSION and hasattr(module, "Screen"):
             module.Screen = bulk_screen(module.Screen)
         return module.clean_bytes
     except (ImportError, OSError, AttributeError, SyntaxError):
@@ -290,7 +291,7 @@ def _decompress(compressed: bytes, max_bytes: int, deadline: float, *, recent: b
 
 
 def _read_source_once(path: str, provider: str, *, max_bytes: int = DEFAULT_MAX_BYTES,
-                      binding: dict | None = None) -> dict:
+                      binding: dict | None = None, reuse_raw=None) -> dict:
     """Read a fixed window and export records with replayable byte/pointer origins.
 
     Providers: claude, codex, grok (updates.jsonl), omp (also qwen), raw. Archives
@@ -361,7 +362,7 @@ def _read_source_once(path: str, provider: str, *, max_bytes: int = DEFAULT_MAX_
         lineage = set()
         identity = _header_identity(provider, header, lineage=lineage) if start else ""
         digest = hashlib.sha256(compressed).hexdigest()
-        source_id = stable_id("src-", os.path.abspath(path), provider, before.st_dev, before.st_ino)
+        source_id = stable_id("src-", os.path.abspath(path), provider, before.st_dev, before.st_ino, identity)
         # A full-snapshot generation changes on both rewrites and appends.
         generation = stable_id("gen-", before.st_dev, before.st_ino, digest, snapshot,
                                start, hashlib.sha256(header).hexdigest(),
@@ -407,6 +408,13 @@ def _read_source_once(path: str, provider: str, *, max_bytes: int = DEFAULT_MAX_
             clean = (_replayer() if any(gap["code"] == "terminal_controls" for gap in gaps)
                      else None)
             if clean is not None:
+                # Only a complete, byte-verified snapshot can reuse a replay.
+                # Appends can redraw earlier lines, so never reuse just a prefix.
+                if (reuse_raw is not None and not limited and not archive
+                        and getattr(sys.modules.get(_REPLAY_MODULE), "__version__", None) == _REPLAY_VERSION):
+                    cached = reuse_raw(source)
+                    if cached is not None:
+                        return {"source": source, "index_action": "cached", "coverage": cached, "errors": []}
                 # Terminal controls mean cursor redraws: replay the screen and
                 # export what it showed. A screen line cannot be traced to one
                 # byte range, so each record spans the snapshot and carries
@@ -547,11 +555,15 @@ def _read_source_once(path: str, provider: str, *, max_bytes: int = DEFAULT_MAX_
 
 
 def read_source(path: str, provider: str, *, max_bytes: int = DEFAULT_MAX_BYTES,
-                binding: dict | None = None) -> dict:
-    """Read one snapshot, retrying one changed-generation race."""
+                binding: dict | None = None, reuse_raw=None) -> dict:
+    """Read one snapshot, retrying one changed-generation race.
+
+    An index caller can provide a lookup of complete raw coverage by verified
+    source. A hit returns index_action=cached in place of fresh records.
+    """
     for attempt in range(2):
         try:
-            return _read_source_once(path, provider, max_bytes=max_bytes, binding=binding)
+            return _read_source_once(path, provider, max_bytes=max_bytes, binding=binding, reuse_raw=reuse_raw)
         except SourceError as exc:
             if exc.code != "source_changed" or attempt:
                 raise
