@@ -68,15 +68,15 @@ TOOL_LIST = [
 ]
 
 
-_ASK_REQUEST = {"type": "string", "description": "any plain Kilix request; the job is chosen"}
+_ASK_REQUEST = {"type": "string", "description": "Kilix request"}
+_PANE_MESSAGE = " 'tell codex in pane 7: check tests' needs a verified caller and exact target."
 TOOL_LIST[:0] = [
     {"name": "kilix_ask_plan",
-     "description": "Route a request to its kilix-needle job and preview it; runs nothing.",
+     "description": "Route and preview. Runs nothing." + _PANE_MESSAGE,
      "inputSchema": {"type": "object", "properties": {"request": _ASK_REQUEST},
                      "required": ["request"], "additionalProperties": False}},
     {"name": "kilix_ask_act",
-     "description": "Route and do it with that job's own checks. confirm_risky as for "
-                    "kilix_act. Unsure routes never act.",
+     "description": "Run with job checks and kilix_act consent. Unsure routes never act." + _PANE_MESSAGE,
      "inputSchema": {"type": "object", "properties": {
          "request": _ASK_REQUEST,
          "confirm_risky": {"type": "boolean", "default": False}},
@@ -109,14 +109,14 @@ _AGENTS_REQUEST = {"type": "string",
                    "description": "e.g. 'start a Codex subagent named lint in /work to review tests'"}
 TOOL_LIST += [
     {"name": "kilix_agents_plan",
-     "description": "Preview a coding-agent request. Runs nothing. kilix_agents_act runs the same checks.",
+     "description": "Preview only. kilix_agents_act runs the same checks." + _PANE_MESSAGE,
      "inputSchema": {"type": "object", "properties": {"request": _AGENTS_REQUEST},
                      "required": ["request"], "additionalProperties": False}},
     {"name": "kilix_agents_act",
      "description": "Start or resume a pane (Claude, Codex, Grok, Qwen OMP), wait or message. "
                     "The request is the consent. Panes follow coding-yolo. Explicit subagents "
                     "(Claude, Codex, Grok) use tb-agent --new in tmux, bypass approvals and "
-                    "accept workspace trust. Use only in trusted directories.",
+                    "accept workspace trust. Use only in trusted directories." + _PANE_MESSAGE,
      "inputSchema": {"type": "object", "properties": {"request": _AGENTS_REQUEST},
                      "required": ["request"], "additionalProperties": False}},
 ]

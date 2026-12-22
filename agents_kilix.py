@@ -199,11 +199,13 @@ def caller_info() -> tuple[int, str, str | None]:
     """This process's own pane, broker identity and pane cwd."""
     listing = _listing(["agent-control", "list"])
     pane = listing.get("caller_pane")
-    for item in listing.get("panes", []):
-        if isinstance(item, dict) and item.get("pane_id") == pane and item.get("broker"):
-            cwd = item.get("cwd") if isinstance(item.get("cwd"), str) else None
-            return pane, str(item["broker"]), cwd
-    raise AgentsError("the caller's own pane is unknown; run from a Kilix pane")
+    matches = [item for item in listing.get("panes", [])
+               if isinstance(item, dict) and item.get("pane_id") == pane]
+    if type(pane) is not int or pane < 1 or len(matches) != 1:
+        raise AgentsError("the caller's own pane is unknown; run from a Kilix pane")
+    item, = matches
+    cwd = item.get("cwd") if isinstance(item.get("cwd"), str) else None
+    return pane, _broker_id(item), cwd
 
 
 def caller() -> tuple[int, str]:
@@ -548,6 +550,17 @@ def _broker_id(pane: dict) -> str:
     return broker
 
 
+def _check_delivery(agent: str, activity: str) -> None:
+    if activity == "agent":
+        raise AgentsError(_unreadable(agent))
+    if activity not in ("idle", "working"):
+        raise AgentsError("the session is not idle or working; the message is held")
+    # Only readers which distinguish approval/menu waits may steer a working turn.
+    if agent not in _WORKING_STEER_AGENTS and activity != "idle":
+        raise AgentsError(f"a {agent} session takes a message only when idle; "
+                          "ask to wait until it is done first")
+
+
 @dataclass
 class Step:
     action: agents.Action
@@ -653,6 +666,9 @@ def summary(entry: dict) -> str:
         return words
     if entry["kind"] == "wait":
         return f"wait until {args.get('session')} is {args.get('for')}"
+    if "pane" in args:
+        from commands_contract import pane_words
+        return f'tell {pane_words(args)}: "{args["text"]}"'
     return (f"{'when it is idle, ' if args.get('wait') else ''}tell {args.get('session')}: "
             f"\"{args.get('text')}\"")
 
@@ -716,8 +732,15 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
                 entry.update(outcome="done", pane=last["pane_id"],
                              folder_trust=result.get("folder_trust"))
                 continue
-            target = action.args["session"]
-            if target == "it":
+            target = action.args.get("session")
+            if "pane" in action.args:
+                target_info = find_pane(action.args["pane"], agent=action.args.get("agent"),
+                                        broker=action.args.get("broker"), caller_pane=get_caller()[0])
+                pane_id = target_info["pane_id"]
+                coding = target_info["coding_session"]
+                target_agent = PROVIDER_AGENT[coding["provider"]]
+                _check_delivery(target_agent, target_info.get("activity"))
+            elif target == "it":
                 if last is None:
                     raise AgentsError("'it' names no session launched by this request")
                 target_info = last
@@ -758,6 +781,17 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
             elif dry_run and waited:
                 pane = target_info
                 activity = "idle"
+            elif "pane" in action.args:
+                # A second listing must prove this is still the same live
+                # session, including the broker even if it wasn't named.
+                pane = target_info if dry_run else find_pane(
+                    action.args["pane"], agent=target_agent, broker=_broker_id(target_info),
+                    caller_pane=get_caller()[0])
+                current = pane["coding_session"]
+                if (current.get("session_id") != coding.get("session_id")
+                        or (current.get("cwd") or pane["cwd"]) != (coding.get("cwd") or target_info["cwd"])):
+                    raise AgentsError("the target session or directory changed; the message is held")
+                activity = pane.get("activity")
             else:
                 snapshot = _listing(["panes", "list", "--json"])
                 pane = next((p for p in snapshot.get("panes", [])
@@ -773,16 +807,7 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
                     raise AgentsError("the target is not a live coding-agent pane")
                 if observed_agent and observed_agent != target_agent:
                     raise AgentsError("the target coding agent changed; the message is held")
-            if activity == "agent":
-                raise AgentsError(_unreadable(target_agent))
-            if activity not in ("idle", "working"):
-                raise AgentsError("the session is not idle or working; the message is held")
-            if target_agent not in _WORKING_STEER_AGENTS and activity != "idle":
-                # Only readers which can distinguish approval/menu waits may
-                # steer a working turn. OMP and Kimi expose no safe waiting
-                # state, so they take messages only while idle.
-                raise AgentsError(f"a {target_agent} session takes a message only when idle; "
-                                  "ask to wait until it is done first")
+            _check_delivery(target_agent, activity)
             broker = _broker_id(pane)
             argv = ["agent-control", "send", str(pane_id), "--expect-broker", broker,
                     "--text", action.args["text"], "--submit"]

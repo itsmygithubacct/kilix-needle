@@ -1054,6 +1054,35 @@ def _why_not(request: str) -> str:
     return "the request isn't a launch, wait or message this job can read"
 
 
+def check_request(request: str) -> str:
+    """The grammar's input bound is independent of the small engine's prompt."""
+    request = request.strip()
+    if not request:
+        raise ValueError("the request is empty")
+    if len(request) > MAX_REQUEST:
+        raise ValueError(f"an agent request is at most {MAX_REQUEST} characters")
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") for ch in request):
+        raise ValueError("use one line of visible text without control characters")
+    return request
+
+
+def pane_message(request: str) -> Action | None:
+    """One exact Ask message to a numbered pane, never a model proposal.
+
+    Keep launches, directory targets and batches on their own paths. In
+    particular, a mention of a pane in a task is not a target.
+    """
+    if len(request) > MAX_REQUEST or not re.search(r"\bpane\s+[0-9]", request, re.I):
+        return None
+    import commands_contract
+    calls = commands_contract.exact_calls(request)
+    if (not calls or len(calls) != 1 or calls[0]["name"] != "message_agent"
+            or "pane" not in calls[0]["arguments"]):
+        return None
+    admission = commands_contract.admit(request, calls)
+    return admission.actions[0] if admission.actions else None
+
+
 # How agents word a launch (Codex route benchmark, 2026-09-29): "start a
 # new Codex coding-agent session in a new tab, working in the directory
 # /x. Do not give it a task." Each rewrite keeps the meaning of the canonical

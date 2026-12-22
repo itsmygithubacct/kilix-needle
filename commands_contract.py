@@ -1029,7 +1029,8 @@ def _sendable(request, calls):
             if value is None:
                 continue
             bare = unicodedata.normalize('NFKC', value).lstrip(agents._QUOTES_AND_BLANKS)
-            if bare and not bare[0].isalnum() or bare.lower().rstrip(agents._QUOTES_AND_BLANKS + '.!') in agents._EXIT_WORDS:
+            if (not value.strip() or bare and not bare[0].isalnum()
+                    or bare.lower().rstrip(agents._QUOTES_AND_BLANKS + '.!') in agents._EXIT_WORDS):
                 return False
             rest = rest.replace(value, ' ').replace(_unquoted(value), ' ')
             if any(value in inner for inner in quoted) or any(

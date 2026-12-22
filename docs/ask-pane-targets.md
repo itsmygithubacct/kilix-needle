@@ -79,6 +79,18 @@ The message is sent with `kilix agent-control send PANE --expect-broker
 BROKER --submit`, which refuses a different broker, the caller's own pane and
 a leading `/` or `!`.
 
+## Messaging from MCP
+
+Both `kilix_agents_plan` and `kilix_ask_plan` preview a single pane message.
+For example, `tell codex in pane 7: check the tests` shows the exact target
+and the text. The corresponding `_act` tool can run the request directly,
+with the agents job's consent rules. Use a verified Kilix caller pane.
+The tools resolve the target on each call. Include the broker id in the
+request to bind separate calls to the same broker. Before submitting, the
+agents job checks the observed broker, provider, session id when available,
+working directory and activity again. It never types into a shell or the
+caller's own pane.
+
 ## The tool schema is unchanged
 
 `pane` and `broker` are grammar-only arguments of `wait_for_agent` and

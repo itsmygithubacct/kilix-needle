@@ -386,14 +386,15 @@ def _hint(job: str, request: str, result: dict) -> str | None:
     return f"accepted forms: {examples}" if examples else None
 
 
-def _recorded(job: str, engine, request: str, options: Options, run, exact=None) -> dict:
+def _recorded(job: str, engine, request: str, options: Options, run, exact=None,
+              check=check_prompt) -> dict:
     """Check the prompt, ask the engine, run its calls, and record the request
     in the local history (history.py) whatever happens."""
     started = time.monotonic()
     given, checked, calls, result, private = request, None, None, None, None
     try:
         try:
-            request = checked = check_prompt(request)
+            request = checked = check(request)
         except ValueError as error:
             result = {"request": request, "status": 1, "note": str(error), "items": []}
             return result
@@ -584,21 +585,29 @@ def run_agents_request(engine, request: str, options: Options,
                        confirm: Callable[[str], bool] = _terminal_confirm, *,
                        cwd: str | None = None, baseline: bool = False) -> dict:
     """One agents-job request, as the same record as run_request."""
+    import agents
+
     def exact(request):
+        message = agents.pane_message(request)
+        if message is not None:
+            return _perform_agents(request, [message], options, cwd)
         # A request the agents grammar reads completely needs no model; its
         # calls are admitted by the same checks (agents.exact_calls).
-        import agents
         found = agents.exact_calls(request)
         if found:
             return run_agents_calls(request, found, options, cwd=cwd)
         if baseline or agents.subagent_request(request):
             return {"request": request, "status": 1, "items": [],
                     "note": "No complete agent launch, wait or message matched the grammar."}
+        try:
+            check_prompt(request)
+        except ValueError as error:
+            return {"request": request, "status": 1, "items": [], "note": str(error)}
         return None
 
     return _recorded("agents", engine, request, options,
                      lambda request, calls: run_agents_calls(request, calls, options, cwd=cwd),
-                     exact=exact)
+                     exact=exact, check=agents.check_request)
 
 
 def run_agents_calls(request: str, calls: list, options: Options, *,
@@ -611,10 +620,12 @@ def run_agents_calls(request: str, calls: list, options: Options, *,
     that fails.
     """
     import agents
+    return _perform_agents(request, agents.interpret(request, calls), options, cwd)
+
+
+def _perform_agents(request, results, options, cwd):
     import agents_kilix
-    import os as _os
     record = {"request": request, "status": 0, "note": "", "items": []}
-    results = agents.interpret(request, calls)
     if not results:
         record["note"] = "There is no coding-session action in that request."
         return record
