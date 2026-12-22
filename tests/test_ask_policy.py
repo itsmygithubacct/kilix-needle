@@ -75,6 +75,24 @@ class HumanPanes(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.exercise(text, data=data)[:3], (1, 1, []))
 
+    def test_explicit_title_cannot_select_a_program_or_a_word_of_a_title(self):
+        data = support.desktop()
+        data[0]['tabs'][1]['title'] = 'work tools'
+        data[0]['tabs'][2]['windows'][1]['title'] = 'build jobs'
+        for text in ('focus pane named vim', 'focus pane "vim"', 'close the pane titled vim',
+                     'focus pane called build', 'type "ls" into pane titled build',
+                     'go to tab named work'):
+            with self.subTest(text=text):
+                result = self.exercise(text, answer=True, data=data)
+                self.assertEqual(result[:3], (1, 0, []), result[-1])
+        status, asked, calls, output = self.exercise('focus the vim pane', data=data)
+        self.assertEqual((status, asked), (0, 0), output)
+        self.assertIn('--match=id:200', calls[0][0])
+        data[0]['tabs'][2]['windows'][1]['title'] = 'ViM'
+        status, asked, calls, output = self.exercise('focus pane titled vim', data=data)
+        self.assertEqual((status, asked), (0, 0), output)
+        self.assertIn('--match=id:301', calls[0][0])
+
     def test_approval_cannot_follow_another_tab_into_the_same_position(self):
         import ask
         import commands_ask

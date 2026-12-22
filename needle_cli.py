@@ -252,7 +252,8 @@ def run_request(engine: Engine, request: str, options: Options,
         calls, canonical = found
         # Checked and confirmed as the canonical sentence it was read as; the
         # history keeps the words the person or agent sent.
-        record = run_calls(canonical, calls, options, confirm, exact=True)
+        record = run_calls(canonical, calls, options, confirm, exact=True,
+                           title_only=panes_exact.title_selector(request))
         record["request"] = request
         if canonical.casefold() != " ".join(request.split()).strip(" .!").casefold():
             record["read_as"] = canonical       # only when it differs: no echo
@@ -443,7 +444,8 @@ def _recorded(job: str, engine, request: str, options: Options, run, exact=None)
 
 
 def run_calls(request: str, calls: list, options: Options,
-              confirm: Callable[[str], bool] = _terminal_confirm, *, exact: bool = False) -> dict:
+              confirm: Callable[[str], bool] = _terminal_confirm, *, exact: bool = False,
+              title_only: bool = False) -> dict:
     """Shared execution path for Needle 2 and external kilix-ml inference.
 
     Calls are untrusted model proposals. They always pass interpretation,
@@ -489,7 +491,7 @@ def run_calls(request: str, calls: list, options: Options,
         # A later unresolved target must not leave an earlier action running.
         for action in actions:
             try:
-                kilix.resolve(action, tree)
+                kilix.resolve(action, tree, title_only=title_only)
             except kilix.KilixError as error:
                 entry = {"kind": action.kind, "args": dict(action.args),
                          "outcome": "unresolved", "reason": str(error)}
@@ -525,7 +527,7 @@ def run_calls(request: str, calls: list, options: Options,
             broken = True
             continue
         try:
-            step = kilix.resolve(action, tree)
+            step = kilix.resolve(action, tree, title_only=title_only)
         except kilix.KilixError as error:
             entry.update(outcome="unresolved", reason=str(error))
             if isinstance(error, kilix.ShellInputUnverified):

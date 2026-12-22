@@ -141,6 +141,13 @@ def _quote(text: str) -> str:
     return text
 
 
+def title_selector(request: str) -> bool:
+    """An explicit title cannot resolve to a program or a title substring."""
+    # Hide literal contents. A command mentioning "pane named" is still data.
+    frame = _RUN_QUOTED.sub("\0", normalize(request))
+    return bool(re.search(r"\b(?:pane|tab)\s+(?:(?:titled|named|called|labell?ed)\s+|\0)", frame, re.I))
+
+
 def _pane_words(found: dict, pane: str) -> str:
     """How the canonical sentence names the pane the request named."""
     if found.get("id"):

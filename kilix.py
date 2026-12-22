@@ -230,7 +230,8 @@ class Tree:
             for window in tab.get("windows") or []:
                 yield tab, window
 
-    def pane(self, ref: str, *, wrap: bool = True, scope: str | None = None) -> dict:
+    def pane(self, ref: str, *, wrap: bool = True, scope: str | None = None,
+             title_only: bool = False) -> dict:
         if scope not in (None, "current"):
             raise KilixError("unsupported pane scope")
         # Filter before ranking or disambiguation: an exact match outside the
@@ -289,8 +290,8 @@ class Tree:
         # ran in another tab. An exact program or title wins anywhere (the
         # current tab first); otherwise a whole word of a title, only if unique.
         def exact(window):
-            return name in (_program(window).casefold(),
-                            str(window.get("title") or "").strip().casefold())
+            return (name == str(window.get("title") or "").strip().casefold()
+                    or not title_only and name == _program(window).casefold())
 
         # Without regard to case, the current tab first. A case-exact
         # preference was tried (review R5, row D) and regressed in three rounds
@@ -302,7 +303,7 @@ class Tree:
         # in advance does not cover the choice (review KN-R9-01).
         self.elsewhere = bool(local) and any(
             exact(w) for tab, w in panes if tab is not self.active_tab)
-        if not found:
+        if not found and not title_only:
             # Never the requester's own pane: while kilix-needle runs, Kilix
             # titles it with the request itself (review KN-R5-01: "close the
             # webhooks tab" closed its own tab).
@@ -313,11 +314,13 @@ class Tree:
         if len(found) == 1:
             return found[0]
         if not found:
+            if title_only:
+                raise KilixError(f"no pane has the title {name!r}")
             raise KilixError(f"no pane is called or running {name!r}")
         raise KilixError(f"{name!r} matches several panes: "
                          + ", ".join(_describe_pane(w) for w in found))
 
-    def tab(self, ref: str, *, wrap: bool = True) -> dict:
+    def tab(self, ref: str, *, wrap: bool = True, title_only: bool = False) -> dict:
         index = self.tabs.index(self.active_tab)
         if ref == "current":
             return self.active_tab
@@ -349,7 +352,7 @@ class Tree:
             return self.tabs[number - 1]
         name = ref[5:].casefold() if ref.startswith("name:") else ref.casefold()
         found = [t for t in self.tabs if str(t.get("title") or "").strip().casefold() == name]
-        if not found:
+        if not found and not title_only:
             found = [t for t in self.tabs if t is not self._own_tab
                      and _whole_word(name, str(t.get("title") or ""))]
             self.fuzzy = bool(found)
@@ -384,11 +387,11 @@ def _program_argv(program: str) -> list[str]:
     return argv
 
 
-def resolve(action: Action, tree: Tree) -> Step:
+def resolve(action: Action, tree: Tree, *, title_only: bool = False) -> Step:
     """Bind an admitted action to concrete ids and the argv that performs it."""
     import dataclasses
     tree.fuzzy = tree.elsewhere = False
-    step = _resolve(action, tree)
+    step = _resolve(action, tree, title_only=title_only)
     return dataclasses.replace(step, fuzzy=tree.fuzzy, elsewhere=tree.elsewhere)
 
 
@@ -417,7 +420,7 @@ def undo_hint(step: Step, tree: Tree) -> str:
     return ""
 
 
-def _resolve(action: Action, tree: Tree) -> Step:
+def _resolve(action: Action, tree: Tree, *, title_only: bool = False) -> Step:
     kind, args = action.kind, action.args
     if kind == "open_pane":
         # Measured live: without a tab match, launch opens the pane in whichever
@@ -450,14 +453,15 @@ def _resolve(action: Action, tree: Tree) -> Step:
             words += f" running {args['program']!r}"
         return Step(action, words, ((tuple(argv), None),))
     if kind in ("close_pane", "go_to_pane"):
-        window = tree.pane(args["pane"], wrap=kind == "go_to_pane", scope=args.get("pane_scope"))
+        window = tree.pane(args["pane"], wrap=kind == "go_to_pane", scope=args.get("pane_scope"),
+                           title_only=title_only)
         verb = "close" if kind == "close_pane" else "go to"
         command = "close-window" if kind == "close_pane" else "focus-window"
         return Step(action, f"{verb} {_describe_pane(window)}",
                     (((command, f"--match=id:{window['id']}"), None),),
                     frozenset({window["id"]}) if kind == "close_pane" else frozenset())
     if kind in ("close_tab", "go_to_tab"):
-        tab = tree.tab(args["tab"], wrap=kind == "go_to_tab")
+        tab = tree.tab(args["tab"], wrap=kind == "go_to_tab", title_only=title_only)
         verb = "close" if kind == "close_tab" else "go to"
         command = "close-tab" if kind == "close_tab" else "focus-tab"
         return Step(action, f"{verb} {tree.describe_tab(tab)}",
@@ -531,7 +535,8 @@ def _resolve(action: Action, tree: Tree) -> Step:
                        f"--increment={sign * args['amount']}"), None),),
                     verification=_mutation_baseline(tree, kind, window, args) if "pane" in args else None)
     if kind == "run_in_pane":
-        window = tree.pane(args["pane"], wrap=False, scope=args.get("pane_scope"))
+        window = tree.pane(args["pane"], wrap=False, scope=args.get("pane_scope"),
+                           title_only=title_only)
         command = args["command"]
         if len(command.encode("utf-8")) > MAX_TYPED:
             raise KilixError("the command is too long to type")

@@ -40,9 +40,11 @@ starts a program and needs confirmation.
 whichever tab is on screen. If a harness strips `KITTY_WINDOW_ID`, the pane
 is found through the process ancestry. With `--under-overlay` (the hotkey),
 it means the pane the overlay covers. Side references use Kilix's neighbour
-map, which reports window groups. Names match a pane's title or foreground
-program exactly, without regard to case, or else a whole word of exactly one
-title. A pane in the current tab is chosen over one elsewhere with the same
+map, which reports window groups. In an exact command, a quoted title or
+a target introduced by “named”, “titled”, “called” or “labelled” requires
+the complete title, ignoring case. A general reference like “the vim pane”
+can match the title or foreground program, or a whole word of a unique
+title with confirmation. A pane in the current tab is chosen over one elsewhere with the same
 name ("build" here, "Build" in another tab), but a yes given in advance does
 not cover that choice. For navigation, closing and shell input, "in this tab" or
 "in the current tab" restricts the lookup to that tab before matching names or
