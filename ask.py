@@ -37,6 +37,7 @@ import re
 import shlex
 import sys
 
+import ask_policy
 import history
 import router
 
@@ -265,7 +266,19 @@ def ask(request: str, jobs: Jobs, *, act: bool, assume_yes: bool = False,
         default: str | None = None) -> dict:
     """`_ask`, and for a request that no job was chosen for and that planned
     nothing, the suggester's wording when one is configured."""
+    preview = False
+    if isinstance(request, str):
+        named, body = labelled(request)
+        inner, preview = ask_policy.preview(body)
+        if preview:
+            if not inner:
+                return {"request": request, "status": 1, "items": [], "preview": True,
+                        "note": "Give the request to preview.", "route": router.Route(0, "none").record()}
+            request = f"{named}: {inner}" if named else inner
+            act = assume_yes = False
     record = _ask(request, jobs, act=act, assume_yes=assume_yes, job=job, route=route, default=default)
+    if preview:
+        record["preview"] = True
     if job is None and route is None:
         _suggest(jobs, request, record)
     return record
@@ -526,6 +539,8 @@ def interactive(request: str, jobs: Jobs) -> int:
     """Route, plan, show; act only on an explicit yes, for every act."""
     plan = ask(request, jobs, act=False)
     print(render(plan))
+    if plan.get("preview"):
+        return int(bool(plan.get("status")))
     route = plan["route"]
     runnable = set(router.RUNS) | ({'commands'} if getattr(jobs, 'commands', None) else set())
     # "forced" here is a request that names its job; --job cannot reach it.
@@ -551,7 +566,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="kilix-needle ask", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("request", nargs="*", help="what to do, in plain words")
-    parser.add_argument("--plan", "--dry-run", dest="plan", action="store_true",
+    parser.add_argument("--plan", "--preview", "--dry-run", dest="plan", action="store_true",
                         help="route and plan; run nothing")
     parser.add_argument("--json", action="store_true", help="print the record as JSON")
     parser.add_argument("--explain", action="store_true",
@@ -623,7 +638,7 @@ def main(argv=None) -> int:
                 record = ask(request, jobs, act=not args.plan, assume_yes=args.yes, job=args.job)
                 print(json.dumps(record, ensure_ascii=False) if args.json else render(record))
                 status = 0 if record.get("status") == 0 else 1
-                if status and args.yes and not (args.plan or args.json or args.agent or args.job) \
+                if status and args.yes and not (args.plan or args.json or args.agent or args.job or record.get("preview")) \
                         and no_job(record.get("route") or {}):
                     status = NO_JOB
     except KeyboardInterrupt:

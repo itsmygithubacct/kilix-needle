@@ -59,6 +59,12 @@ kilix-needle ask --interactive "close the logs pane"   # route, plan, then "Do i
 `--interactive` is what `kilix ask` runs. It acts only on an explicit yes, for
 every act, and never offers one for an unsure route.
 
+Use `--plan`, `--preview` or `--dry-run` to inspect a request. In the launcher,
+`preview: close tab 2`, `plan: open calculator` and `split right, preview only`
+stay in plan mode even with advance consent. A job label can precede the
+directive. A scoped file preview such as `preview "notes.txt" in here` is a file
+read. Quote literal tasks and messages when they end in a plan directive.
+
 **Provenance.** The router's weights are checked in under `router-model/`, with
 a training-data manifest: every source file's digest and row count, all of them
 our own eval sets and agent-written rows. `router_train.py` retrains them

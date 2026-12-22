@@ -33,6 +33,7 @@ agents, but never overrides a refusal.
 from __future__ import annotations
 
 import argparse
+from contextvars import ContextVar
 from dataclasses import dataclass
 import json
 import re
@@ -52,6 +53,10 @@ import kilix
 from libengine import LibEngine, LibEngineError
 import toolset
 import tuning
+
+# A lazy model can be opened on the first unmatched line of a prompt loop.
+# A plan must not initiate first-use installation, including on that line.
+_planning = ContextVar("planning", default=False)
 
 
 class Runtime:
@@ -274,7 +279,7 @@ _CLI = {"panes": "kilix-needle", "agents": "kilix-needle agents", "apps": "kilix
         "system": "kilix-needle system", "files": "kilix-needle files"}
 
 
-_JOB_FLAGS = ("--agent", "--json", "--yes", "--dry-run", "--baseline")
+_JOB_FLAGS = ("--agent", "--json", "--yes", "--dry-run", "--plan", "--preview", "--baseline")
 
 
 def _named_job(job: str, request: str) -> tuple[str, list, str] | None:
@@ -382,6 +387,7 @@ def _recorded(job: str, engine, request: str, options: Options, run, exact=None)
     """Check the prompt, ask the engine, run its calls, and record the request
     in the local history (history.py) whatever happens."""
     started = time.monotonic()
+    planning = _planning.set(options.dry_run)
     given, checked, calls, result, private = request, None, None, None, None
     try:
         try:
@@ -418,6 +424,8 @@ def _recorded(job: str, engine, request: str, options: Options, run, exact=None)
                            time.monotonic() - started)
         except Exception:       # noqa: BLE001
             pass
+        finally:
+            _planning.reset(planning)
 
 
 def run_calls(request: str, calls: list, options: Options,
@@ -756,7 +764,9 @@ def handle(engine: Engine, request: str, *, dry_run: bool = False, assume_yes: b
            under_overlay: bool = False, job: str = jobs.DEFAULT,
            baseline: bool = False, model_label=None) -> int:
     """Run one request and print it. 0 = done or nothing to do, 1 = otherwise."""
-    options = Options(dry_run=dry_run, assume_yes=assume_yes, agent=agent,
+    import ask_policy
+    request, preview = ask_policy.preview(request)
+    options = Options(dry_run=dry_run or preview, assume_yes=assume_yes and not preview, agent=agent,
                       under_overlay=under_overlay)
     import system_collect
     run = {"apps": run_apps_request, "agents": run_agents_request}.get(job, run_request)
@@ -844,7 +854,7 @@ def _image(args, *, may_install: bool = False):
     except asset.AssetError as error:
         missing = any(reason in str(error) for reason in
                       ("is not installed", "has not been accepted", "licence terms were shown"))
-        if not (may_install and missing and sys.stdin.isatty() and sys.stdout.isatty()):
+        if _planning.get() or not (may_install and missing and sys.stdin.isatty() and sys.stdout.isatty()):
             raise
         print(f"kilix-needle: {error}\nFirst use: installing the Needle 2 engine.\n")
         asset.install(args.root)
@@ -1024,7 +1034,8 @@ def main(argv: list[str] | None = None) -> int:
                                      epilog=agents_help if job == "agents" else None,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("request", nargs="*", help="what to do; omit for a prompt loop")
-    parser.add_argument("--dry-run", action="store_true", help="show the plan and run nothing")
+    parser.add_argument("--dry-run", "--plan", "--preview", action="store_true",
+                        help="show the plan and run nothing")
     parser.add_argument("--yes", action="store_true",
                         help="run closing, typing and program starts without asking; "
                              "never overrides a refusal")
