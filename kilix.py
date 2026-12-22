@@ -163,6 +163,11 @@ def _program(window: dict) -> str:
     return ""
 
 
+def _title_matches(item: dict, name: str, *, title_only: bool) -> bool:
+    title = str(item.get("title") or "")
+    return (title if title_only else title.strip()).casefold() == name
+
+
 def _describe_pane(window: dict) -> str:
     program = _program(window)
     title = str(window.get("title") or "")
@@ -290,7 +295,7 @@ class Tree:
         # ran in another tab. An exact program or title wins anywhere (the
         # current tab first); otherwise a whole word of a title, only if unique.
         def exact(window):
-            return (name == str(window.get("title") or "").strip().casefold()
+            return (_title_matches(window, name, title_only=title_only)
                     or not title_only and name == _program(window).casefold())
 
         # Without regard to case, the current tab first. A case-exact
@@ -351,7 +356,7 @@ class Tree:
                 raise KilixError(f"there is no tab {number}; there are {len(self.tabs)}")
             return self.tabs[number - 1]
         name = ref[5:].casefold() if ref.startswith("name:") else ref.casefold()
-        found = [t for t in self.tabs if str(t.get("title") or "").strip().casefold() == name]
+        found = [t for t in self.tabs if _title_matches(t, name, title_only=title_only)]
         if not found and not title_only:
             found = [t for t in self.tabs if t is not self._own_tab
                      and _whole_word(name, str(t.get("title") or ""))]

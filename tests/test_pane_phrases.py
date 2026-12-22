@@ -65,6 +65,22 @@ class PanePhrases(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(panes_exact.admitted(text))
 
+    def test_a_normalized_argument_cannot_be_copied_from_another_word(self):
+        for text in ('focus pane titled "Ｅditor"', 'jump to the pane named “ Editor ”',
+                     'rename this pane to "ａ"', 'open a new tab named "ｔ"',
+                     'close pane ²⁰⁰', 'go to tab ②', 'focus the Ｅditor pane',
+                     'make pane 200, titled "Ｅditor", wider by 2',
+                     'focus tab called "ｗork"', 'type "echo Ａ" in pane 301'):
+            with self.subTest(text=text), FakeKilix(desktop()) as fake:
+                self.assertIsNone(panes_exact.admitted(text))
+                engine = Mock()
+                result = needle_cli.run_request(engine, text, needle_cli.Options(human=True, assume_yes=True),
+                                                self.fail)
+                self.assertEqual(result['status'], 1, result)
+                self.assertIn('preserve', result['note'])
+                engine.complete.assert_not_called()
+                self.assertEqual(fake.calls(), [])
+
     def test_scoped_close_and_input_never_use_a_different_tab(self):
         with FakeKilix(desktop()) as fake:
             for request in ('close the pane named build in this tab',

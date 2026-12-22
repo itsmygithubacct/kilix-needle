@@ -42,7 +42,10 @@ is found through the process ancestry. With `--under-overlay` (the hotkey),
 it means the pane the overlay covers. Side references use Kilix's neighbour
 map, which reports window groups. In an exact command, a quoted title or
 a target introduced by “named”, “titled”, “called” or “labelled” requires
-the complete title, ignoring case. A general reference like “the vim pane”
+the complete title, ignoring case. Spaces in an explicit title matter.
+Smart quotes can wrap a title. If normalizing a command would change the
+text to copy or the target, the exact reader refuses it.
+A general reference like “the vim pane”
 can match the title or foreground program, or a whole word of a unique
 title with confirmation. A pane in the current tab is chosen over one elsewhere with the same
 name ("build" here, "Build" in another tab), but a yes given in advance does

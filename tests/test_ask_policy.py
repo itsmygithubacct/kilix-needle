@@ -110,6 +110,18 @@ class HumanPanes(unittest.TestCase):
             self.assertEqual(ask.interactive('close tab 2', jobs), 1)
             perform.assert_not_called()
 
+    def test_a_title_must_match_including_spaces_inside_the_quotes(self):
+        data = support.desktop()
+        data[0]['tabs'][1]['windows'][0]['title'] = 'editor '
+        data[0]['tabs'][1]['title'] = ' work'
+        for text in ('focus pane named "Editor"', 'focus tab titled work'):
+            with self.subTest(text=text):
+                self.assertEqual(self.exercise(text, data=data, answer=True)[:3], (1, 0, []))
+        for text in ('focus pane named “EDITOR”', 'focus tab called ‘work’', 'rename this pane to “Mint”'):
+            with self.subTest(text=text):
+                status, questions, calls, output = self.exercise(text)
+                self.assertEqual((status, questions, len(calls)), (0, 0, 1), output)
+
     def test_auto_focus_rechecks_the_pane_identity(self):
         import ask
         import commands_ask

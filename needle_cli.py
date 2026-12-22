@@ -234,7 +234,10 @@ def run_request(engine: Engine, request: str, options: Options,
                     "items": [{"kind": "run_in_pane", "args": {}, "outcome": "refused", "reason": reason}],
                     "hint": 'include the command; e.g. kilix-needle --agent \'run "make test" in pane 70\'; '
                             'single-quote the whole request so the shell preserves its command text'}
-        found = panes_exact.admitted(request)
+        try:
+            found = panes_exact.admitted(request, report_loss=True)
+        except panes_exact.LiteralMismatch as error:
+            return {"request": request, "status": 1, "items": [], "note": str(error)}
         if not found:
             # An agents request sent to the panes job (the bare CLI): run it as the
             # agents job when that job's grammar reads it completely (gpt-6-luna

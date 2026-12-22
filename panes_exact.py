@@ -443,9 +443,33 @@ def calls(request: str) -> list | None:
     return got[0] if got else None
 
 
-def admitted(request: str) -> tuple[list, str] | None:
-    """Those calls and the canonical sentence, only when the checks admit every
-    call for that sentence."""
+class LiteralMismatch(ValueError):
+    """A parsed command cannot be represented without changing an argument."""
+
+
+_QUOTES = str.maketrans({"“": '"', "”": '"', "‘": "'", "’": "'"})
+
+
+def _preserved(request: str, args: dict, action: Action) -> bool:
+    # Normalization is important for recognizing negation. It is not a
+    # licence to rewrite a destination or copy text from elsewhere in the
+    # request. Smart quotation marks may delimit a literal.
+    if normalize(request) != request.translate(_QUOTES):
+        return False
+    for field in ("command", "program", "name"):
+        if field in args and (args[field] not in request or action.args.get(field) != args[field]):
+            return False
+    if args.get("name", "").startswith("-"):
+        return False
+    if title_selector(request):
+        for field in ("pane", "tab"):
+            if field in args and action.args.get(field) != "name:" + args[field].casefold():
+                return False
+    return True
+
+
+def admitted(request: str, *, report_loss=False) -> tuple[list, str] | None:
+    """Return a complete reading. Callers with a model fallback must stop on loss."""
     got = read(request)
     if not got:
         return None
@@ -453,14 +477,8 @@ def admitted(request: str) -> tuple[list, str] | None:
     results = interpret(canonical, found)
     if not results or not all(isinstance(r, Action) for r in results):
         return None
-    # The legacy validator suppresses some phantom model-supplied names.
-    # An explicit literal must reach the controller intact or fail entirely.
-    args = found[0]["arguments"]
-    for field in ("command", "program"):
-        if field in args and (args[field] not in request or results[0].args.get(field) != args[field]):
-            return None
-    title = args.get("name")
-    if title is not None and (results[0].args.get("name") != title or title.startswith("-")
-                              or title not in request):
+    if not _preserved(request, found[0]["arguments"], results[0]):
+        if report_loss:
+            raise LiteralMismatch("cannot preserve the exact pane command or target")
         return None
     return found, canonical
