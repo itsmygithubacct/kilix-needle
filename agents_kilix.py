@@ -785,9 +785,9 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
                                            caller_pane=caller_pane)
                 pane_id = target_info["pane_id"]
                 target_agent = agent
+            if target_info.get("activity") == "agent":
+                raise AgentsError(_unreadable(target_agent))
             if action.kind == "wait":
-                if not dry_run and target_info.get("activity") == "agent":
-                    raise AgentsError(_unreadable(target_agent))
                 wait_timeout = action.args.get("timeout") or 3600
                 argv = ["panes", "wait", str(pane_id), "--for", action.args["for"], "--json",
                         "--timeout", str(wait_timeout)]
@@ -801,8 +801,6 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
             # tell
             waited = bool(action.args.get("wait"))
             wait_timeout = action.args.get("timeout") or 3600
-            if not dry_run and target_info.get("activity") == "agent":
-                raise AgentsError(_unreadable(target_agent))
             if waited and not dry_run:
                 observe_transition(pane_id, wait_timeout)
                 _run(["panes", "wait", str(pane_id), "--for", "idle", "--json", "--timeout",

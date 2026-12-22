@@ -232,6 +232,43 @@ class Messages(unittest.TestCase):
                 self.snapshot, self.later = [pane()], [replacement]
                 self.assertTrue(self.refused('agents_act', 'tell codex in /work: review the tests'))
 
+    def test_wait_and_conditional_message_refuse_an_unreadable_session_even_in_preview(self):
+        self.snapshot = [pane(activity='agent')]
+        with patch.object(host, 'resolve_dir', return_value=Path('/work')):
+            for text in ('wait for codex in /work to finish', 'wait for codex in /work to ask for approval',
+                         'when codex in /work is done tell it to review ' + 'a' * 420):
+                for job in ('agents_plan', 'agents_act', 'ask_plan', 'ask_act'):
+                    with self.subTest(job=job, request=text[:40]):
+                        self.assertIn('cannot read the state', self.refused(job, text))
+
+    def test_wait_only_observes_and_a_conditional_message_waits_before_sending(self):
+        effects = []
+        prompt = 'review ' + 'a' * 420
+
+        def run(argv, timeout=30):
+            if argv[:2] == ['panes', 'wait']:
+                self.assertEqual(argv[2], '7')
+                effects.append(argv[argv.index('--for') + 1])
+                return '{}'
+            if argv[:2] == ['agent-control', 'send']:
+                effects.append('send')
+                self.assertEqual(argv[2:], ['7', '--expect-broker', BROKER, '--text', prompt, '--submit'])
+            return self.run_fake(argv, timeout)
+
+        with patch.object(host, '_run', side_effect=run), \
+                patch.object(host, 'resolve_dir', return_value=Path('/work')):
+            for request, expected in (('wait for codex in /work to finish', ['idle']),
+                                      ('wait for codex in /work to ask for approval', ['waiting']),
+                                      ('when codex in /work is done tell it to ' + prompt,
+                                       ['idle', 'send', 'working'])):
+                for job in ('agents', 'ask'):
+                    with self.subTest(job=job, request=request[:40]):
+                        effects.clear()
+                        self.assertEqual(self.call(job + '_plan', request)['status'], 0)
+                        self.assertEqual(effects, [])
+                        self.assertEqual(self.call(job + '_act', request)['status'], 0)
+                        self.assertEqual(effects, expected)
+
     def test_broker_ownership_failure_is_actionable_and_final(self):
         with patch.object(host, '_run', side_effect=host.AgentsError(
                 'kilix agent-control: cannot verify caller broker ownership')) as run:
