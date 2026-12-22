@@ -86,11 +86,21 @@ class Protocol(unittest.TestCase):
         self.assertEqual([r["error"]["code"] for r in replies[:3]], [-32602] * 3)
 
     def test_missing_engine_is_a_tool_error_not_a_crash(self):
-        replies, _ = converse([call(1, "kilix_plan", request="move to the next tab")],
+        replies, _ = converse([call(1, "kilix_plan", request="close whichever tab is second")],
                               fail="needle2 is not installed")
         result = replies[0]["result"]
         self.assertTrue(result["isError"])
         self.assertIn("needle2 is not installed", result["content"][0]["text"])
+
+    def test_exact_relative_navigation_plans_without_an_engine_or_a_focus_change(self):
+        with FakeKilix(desktop()) as fake:
+            replies, _ = converse([call(1, "kilix_plan", request="move to the next tab")],
+                                  fail="needle2 is not installed")
+            result = replies[0]["result"]
+            self.assertFalse(result["isError"])
+            item, = result["structuredContent"]["items"]
+            self.assertEqual((item["kind"], item["outcome"]), ("go_to_tab", "would"))
+            self.assertEqual(fake.calls(), [])
 
 
 class Tools(unittest.TestCase):
