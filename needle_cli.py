@@ -558,7 +558,7 @@ def run_calls(request: str, calls: list, options: Options,
             automatic = ask_policy.mark(record, effect, exact=exact and not hold,
                                         unique=unique, count=len(actions))
             if options.review and not options.review.matches(
-                    options.dry_run, index, (actions, step, kilix._identities(tree), unique)):
+                    options.dry_run, index, (actions, kilix.review_key(step, tree), unique)):
                 entry.update(outcome="refused", reason="the planned pane or tab changed, review it again")
                 record["status"] = 1
                 return record
@@ -779,7 +779,7 @@ def _perform_agents(request, results, options, cwd, *, confirm, exact):
             if entry["kind"] == "agent":
                 entry["undo"] = f"Close the new pane {entry['pane']} when it is safe."
         record["items"].append(entry)
-        if entry["outcome"] == "failed":
+        if entry["outcome"] in ("failed", "uncertain"):
             record["status"] = 1
     return record
 
@@ -924,6 +924,8 @@ def render(record: dict) -> str:
                          f"  not run without a terminal to confirm: {item['summary']}")
         elif outcome == "failed":
             lines.append(f"  failed: {item['reason']}")
+        elif outcome == "uncertain":
+            lines.append(f"  uncertain: {item['reason']}")
         else:
             lines.append(f"  done: {item['summary']}")
             if item.get("undo"):
@@ -938,7 +940,7 @@ def handle(engine: Engine, request: str, *, dry_run: bool = False, assume_yes: b
            under_overlay: bool = False, job: str = jobs.DEFAULT,
            baseline: bool = False, model_label=None) -> int:
     """Run one request and print it. 0 = done or nothing to do, 1 = otherwise."""
-    request, preview = ask_policy.preview(request)
+    request, preview = ask_policy.preview(request, agent=agent)
     options = Options(dry_run=dry_run or preview, assume_yes=assume_yes and not preview, agent=agent,
                       under_overlay=under_overlay, human=not agent)
     import system_collect

@@ -120,7 +120,8 @@ entire request and resolve a single action. A list can return several rows.
 
 Use `--plan`, `--preview` or `--dry-run` to inspect a request. You can
 also say `preview: close tab 2`. Set `KILIX_ASK_CONFIRM=always` to ask on
-each human request, including reads. An unknown setting also asks.
+each human Ask, job or tmux request, including reads. An unknown setting
+also asks. The `pty`, `desktop` and `windows` commands do not use this setting.
 `--yes` gives advance consent only for eligible instructions. It cannot
 authorize a possible installation, an unresolved target or an unsure route.
 Results include a way to reverse a change when one is known.

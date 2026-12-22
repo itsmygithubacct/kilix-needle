@@ -36,6 +36,49 @@ class Policy(unittest.TestCase):
                     self.assertFalse(policy.automatic(kind, exact=True, unique=True))
 
 
+class AgentPlanWords(unittest.TestCase):
+    """An agent's message keeps its last words. Plan and act are separate there."""
+    KEPT = ('tell codex in /tmp: review the migration, plan only',
+            'tell codex in /tmp: run make --dry-run',
+            'tell codex in /tmp: outline the change; plan',
+            'tell codex in /tmp: outline the change (preview)',
+            'tell pane 8 to run make --dry-run',
+            'start codex in /tmp with task: sketch it, plan only')
+
+    def test_an_agent_payload_is_not_shortened(self):
+        for text in self.KEPT:
+            with self.subTest(text=text):
+                self.assertEqual(policy.preview(text, agent=True), (text, False))
+
+    def test_a_person_still_gets_a_plan(self):
+        for text in self.KEPT[:2]:
+            with self.subTest(text=text):
+                self.assertTrue(policy.preview(text)[1])
+
+    def test_an_agent_can_still_ask_for_a_plan(self):
+        for text, body in (('close tab 2 --dry-run', 'close tab 2'),
+                           ('close tab 2, plan only', 'close tab 2'),
+                           ('preview: tell codex in /tmp: run make', 'tell codex in /tmp: run make'),
+                           ('tell codex in /tmp: "run make", plan only', 'tell codex in /tmp: "run make"')):
+            with self.subTest(text=text):
+                self.assertEqual(policy.preview(text, agent=True), (body, True))
+
+    def test_the_whole_message_reaches_the_agents_job(self):
+        import ask
+        import needle_cli
+        for text in self.KEPT[:4]:
+            with self.subTest(text=text), patch('agents_kilix.perform', return_value=[]) as perform, \
+                    patch('builtins.print'):
+                needle_cli.handle(None, text, agent=True, job='agents')
+                self.assertFalse(perform.call_args.kwargs['dry_run'])
+                self.assertEqual(perform.call_args.args[0][0].args['text'], text.split(': ', 1)[1])
+            with self.subTest(route=text), patch('agents_kilix.perform', return_value=[]) as perform:
+                jobs = ask.Jobs(lambda _: None, None, confirm=needle_cli._never, agent=True, agents_cwd='/tmp')
+                ask.ask(text, jobs, act=True, job='agents')
+                self.assertFalse(perform.call_args.kwargs['dry_run'])
+                self.assertEqual(perform.call_args.args[0][0].args['text'], text.split(': ', 1)[1])
+
+
 class HumanPanes(unittest.TestCase):
     def exercise(self, text, *, answer=False, data=None):
         from contextlib import redirect_stdout
@@ -103,6 +146,55 @@ class HumanPanes(unittest.TestCase):
         import kilix
         first, changed = support.desktop(), support.desktop()
         changed[0]['tabs'][1]['id'] = 91  # same title, same order and pane count
+        jobs = ask.Jobs(lambda _: commands_ask.NoProposal(), None, confirm=self.fail, agent=False)
+        with patch.object(kilix, 'snapshot', side_effect=[kilix.Tree(first), kilix.Tree(changed)]), \
+                patch.object(kilix, 'perform') as perform, patch.object(ask, '_yes', return_value=True), \
+                patch('builtins.print'):
+            self.assertEqual(ask.interactive('close tab 2', jobs), 1)
+            perform.assert_not_called()
+
+    def test_a_changing_title_or_another_pane_does_not_cancel_the_review(self):
+        import copy
+        import ask
+        import commands_ask
+        import kilix
+
+        def retitled(data):
+            for tab in data[0]['tabs']:
+                tab['title'] = '* ' + str(tab.get('title'))
+                for pane in tab['windows']:
+                    pane['title'] = '* ' + str(pane.get('title'))
+
+        def another_pane(data):
+            pane = copy.deepcopy(data[0]['tabs'][0]['windows'][0])
+            pane.update(id=9001, pid=90010)
+            data[0]['tabs'][0]['windows'].append(pane)
+
+        for text, asks in (('close pane 301', True), ('close tab 2', True), ('go to pane 200', False),
+                           ('go to tab 2', False), ('rename tab 2 to Mint', False),
+                           ('make pane 301 wider by 5', False)):
+            for change in (retitled, another_pane):
+                with self.subTest(text=text, change=change.__name__):
+                    first, changed = support.desktop(), support.desktop()
+                    for data in (first, changed):
+                        data[0]['tabs'][2]['windows'][1]['columns'] = 80
+                    change(changed)
+                    jobs = ask.Jobs(lambda _: commands_ask.NoProposal(), None, confirm=self.fail, agent=False)
+                    with patch.object(kilix, 'snapshot', side_effect=[kilix.Tree(first), kilix.Tree(changed)]), \
+                            patch.object(kilix, 'perform', return_value=None) as perform, \
+                            patch.object(ask, '_yes', return_value=True) as asked, patch('builtins.print'):
+                        self.assertEqual(ask.interactive(text, jobs), 0)
+                        self.assertEqual((perform.call_count, asked.call_count), (1, int(asks)))
+
+    def test_a_new_pane_in_the_tab_to_close_needs_a_fresh_review(self):
+        import copy
+        import ask
+        import commands_ask
+        import kilix
+        first, changed = support.desktop(), support.desktop()
+        pane = copy.deepcopy(changed[0]['tabs'][1]['windows'][0])
+        pane.update(id=9001, pid=90010)
+        changed[0]['tabs'][1]['windows'].append(pane)
         jobs = ask.Jobs(lambda _: commands_ask.NoProposal(), None, confirm=self.fail, agent=False)
         with patch.object(kilix, 'snapshot', side_effect=[kilix.Tree(first), kilix.Tree(changed)]), \
                 patch.object(kilix, 'perform') as perform, patch.object(ask, '_yes', return_value=True), \

@@ -89,8 +89,29 @@ def _file_preview(request: str) -> bool:
         return False
 
 
-def preview(request: str) -> tuple[str, bool]:
-    """Strip a plan directive, preserving a scoped file preview and payloads."""
+def _payload_ending(request: str, body: str) -> bool:
+    """Do the words after body belong to an agent's unquoted task or message?"""
+    if body.rstrip()[-1:] in ("'", '"', "\u2019", "\u201d"):
+        return False
+    import agents
+    import commands_contract
+    calls = list(commands_contract.exact_calls(request) or []) + list(agents.grammar_proposal(request) or [])
+    values = [value for call in calls for key, value in call["arguments"].items()
+              if key in ("task", "text", "prompt")]
+    if message := agents.pane_message(request):
+        values.append(message.args["text"])
+    ending = request.strip().rstrip(".!").rstrip()
+    return any(isinstance(value, str) and value.strip()
+               and ending.endswith(value.strip().rstrip(".!").rstrip())
+               and len(value.strip()) > len(request.strip()) - len(body.rstrip()) for value in values)
+
+
+def preview(request: str, *, agent: bool = False) -> tuple[str, bool]:
+    """Strip a plan directive, preserving a scoped file preview and payloads.
+
+    An agent chooses plan or act with its tool or flag. For an agent, words at
+    the end of an unquoted task or message are sent, never taken as a directive.
+    """
     if match := _PREFIX.match(request):
         # In 'preview "note" in here, plan only', the first word is
         # part of the file query. The trailing directive governs that read.
@@ -105,8 +126,12 @@ def preview(request: str) -> tuple[str, bool]:
             body = body[1:-1].strip()
         return body, True
     if match := _ASIDE.search(request):
+        if agent and _payload_ending(request, request[:match.start()]):
+            return request, False
         return request[:match.start()].strip(), True
     if match := _SUFFIX.search(request):
+        if agent and _payload_ending(request, request[:match.start()]):
+            return request, False
         # An unpunctuated ending can be the literal payload itself. A
         # comma, semicolon or explicit flag makes the outer request a plan.
         if not match[0].lstrip().startswith((",", ";", "--")):

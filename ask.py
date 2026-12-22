@@ -284,7 +284,7 @@ def ask(request: str, jobs: Jobs, *, act: bool, assume_yes: bool = False,
     preview = False
     if isinstance(request, str):
         named, body = labelled(request)
-        inner, preview = ask_policy.preview(body)
+        inner, preview = ask_policy.preview(body, agent=getattr(jobs, "agent", False))
         if preview:
             if not inner:
                 return {"request": request, "status": 1, "items": [], "preview": True,

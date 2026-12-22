@@ -153,11 +153,29 @@ class RunnerTransitions(unittest.TestCase):
         working = next(argv for argv in calls if argv[:2] == ["panes", "wait"])
         self.assertEqual(working[working.index("--timeout") + 1], "30")
 
-    def test_an_unobserved_idle_delivery_is_a_failed_step(self):
+    def test_a_submitted_message_that_was_not_observed_is_uncertain_not_failed(self):
         tell = agents.Action("tell", {"session": "codex@kilix", "text": "run it"})
-        results, _calls = self.run_actions([tell], wait_failure=True)
-        self.assertEqual(results[0]["outcome"], "failed")
+        later = agents.Action("tell", {"session": "codex@kilix", "text": "next"})
+        results, calls = self.run_actions([tell, later], wait_failure=True)
+        self.assertEqual(len(results), 1)
+        self.assertEqual((results[0]["outcome"], results[0]["delivery"]), ("uncertain", "submitted"))
         self.assertIn("delivery not confirmed", results[0]["reason"])
+        self.assertIn("Do not send it again", results[0]["reason"])
+        self.assertEqual(sum(argv[:2] == ["agent-control", "send"] for argv in calls), 1)
+
+    def test_an_uncertain_message_is_not_a_success_or_a_tool_error(self):
+        import mcp_server
+        import needle_cli
+        entry = {"kind": "tell", "args": {"session": "codex@kilix", "text": "run it"},
+                 "outcome": "uncertain", "delivery": "submitted", "pane": 8, "reason": "x"}
+        with mock.patch.object(agents_kilix, "perform", return_value=[dict(entry)]):
+            record = needle_cli.run_agents_request(None, "tell codex in /tmp: run it",
+                                                   needle_cli.Options(agent=True), needle_cli._never, cwd="/tmp")
+        self.assertEqual(record["status"], 1)
+        self.assertFalse(mcp_server._agents_error(record))
+        self.assertIn("uncertain", needle_cli.render(record))
+        record["items"][0].update(outcome="failed", delivery=None)
+        self.assertTrue(mcp_server._agents_error(record))
 
     def test_resume_observes_working_before_idle(self):
         actions = [agents.Action("agent", {"agent": "codex", "dir": "kilix",

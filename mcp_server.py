@@ -404,6 +404,12 @@ def _result(record, is_error: bool, request=None) -> dict:
             "structuredContent": record, "isError": is_error}
 
 
+def _agents_error(record: dict) -> bool:
+    """A message that was submitted but not observed is no call to retry."""
+    return record["status"] != 0 and not any(
+        item.get("delivery") == "submitted" for item in record.get("items") or [])
+
+
 class _LazyEngine:
     """A job's engine, loaded on first use: an exact request never loads it."""
 
@@ -565,7 +571,7 @@ class Server:
         except (asset.AssetError, EngineError, LibEngineError) as error:
             return {"content": [{"type": "text", "text": f"kilix-needle unavailable: {error}"}],
                     "isError": True}
-        return _result(record, job == "agents" and record["status"] != 0, request)
+        return _result(record, job == "agents" and _agents_error(record), request)
 
     def _ask(self, arguments, *, act: bool) -> dict:
         import ask
@@ -593,7 +599,7 @@ class Server:
         except (asset.AssetError, EngineError, LibEngineError) as error:
             return {"content": [{"type": "text", "text": f"kilix-needle unavailable: {error}"}],
                     "isError": True}
-        return _result(record, record["status"] != 0, request)
+        return _result(record, _agents_error(record), request)
 
     def handle(self, message: dict) -> dict | None:
         method, ident = message.get("method"), message.get("id")

@@ -130,6 +130,28 @@ def _identities(tree: "Tree") -> dict:
             for tab, w in tree._all_panes()}
 
 
+_PANE_REF = re.compile(r"--(?:match=(?:window_)?id|source-window=id|next-to=id):(\d+)")
+_TAB_VERBS = {"focus-tab", "close-tab", "goto-layout", "last-used-layout", "set-tab-title"}
+
+
+def review_key(step: "Step", tree: "Tree") -> tuple:
+    """What a person approved: the commands and the panes they reach.
+
+    Titles, foreground programs and panes elsewhere change while a question is
+    open, so they are left out. The commands name each target by its id, and
+    every pane a command reaches is bound to its process and broker.
+    """
+    panes = set(step.closes)
+    for argv, _data in step.commands:
+        if argv[0] not in _TAB_VERBS:
+            panes.update(int(found[1]) for arg in argv[1:] if (found := _PANE_REF.fullmatch(arg)))
+    known = _identities(tree)
+    observed = {key: value for key, value in (step.verification or {}).items()
+                if key not in ("identities", "tab_titles")}
+    return (step.action, step.commands, step.closes, step.fuzzy, step.elsewhere, observed,
+            {pane: known.get(pane) for pane in panes})
+
+
 def _mutation_baseline(tree: "Tree", kind: str, target: dict, args: dict) -> dict:
     value = {"kind": kind, "target_id": target["id"], "identities": _identities(tree),
              "tab_titles": {t["id"]: t.get("title") for t in tree.tabs}}

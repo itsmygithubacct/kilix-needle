@@ -863,7 +863,13 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False,
                     _run(["panes", "wait", str(pane_id), "--for", "working", "--json",
                           "--timeout", "30"], timeout=60)
                 except AgentsError as error:
-                    raise AgentsError(f"delivery not confirmed: {error}") from error
+                    # The text is already in that session. Never report it as
+                    # a failure that a caller would answer by sending again.
+                    entry.update(outcome="uncertain", delivery="submitted", pane=pane_id,
+                                 reason="delivery not confirmed: the message was submitted, but pane "
+                                        f"{pane_id} was not seen starting on it ({error}). "
+                                        "Do not send it again. Check that pane first")
+                    break
                 delivery = "delivered"
             else:
                 transitions[pane_id] = "idle-working"
