@@ -1084,13 +1084,14 @@ def why_not(request: str) -> str:
         if pane_directive(request):
             return ("could not read one exact pane target and message. Name one pane, "
                     "then put the entire message after a colon")
+        # A quoted message or a "tell ... to ..." body may have no colon.
+        # Its own punctuation and negations are not a diagnosis of the sender.
+        return "could not read the complete target and message. Give the agent and directory or pane number"
     for pattern, reason in _REFUSE:
         if pattern.search(low):
             return reason
     if re.search(r"[.!;]\s+\S", low.rstrip(" .!")):
         return "the request says more than one sentence"
-    if message:
-        return "could not read the complete target and message. Give the agent and directory or pane number"
     return "the request isn't a launch, wait or message this job can read"
 
 
@@ -1107,6 +1108,23 @@ def check_request(request: str) -> str:
             raise ValueError(payload_limit("message" if _message_head(head) else "launch prompt"))
         raise ValueError("use one line of visible text without control characters")
     return request
+
+
+def invalid_agent_payload(request: str) -> bool:
+    """Route an invalid agent brief to its own input error, never an action.
+
+    Only test the address with a short payload once the original input is
+    certain to fail check_request. The router always passes the original on.
+    """
+    head, marker, _ = request.partition(":")
+    if not marker:
+        return False
+    try:
+        check_request(request)
+    except ValueError:
+        wants = parse(head + ": check", None)
+        return bool(wants and len(wants) == 1 and (wants[0].get("prompt") or wants[0].get("text")))
+    return False
 
 
 def pane_message(request: str) -> Action | None:

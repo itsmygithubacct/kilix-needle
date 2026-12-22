@@ -236,7 +236,22 @@ class Messages(unittest.TestCase):
             reason = agents.interpret('tell unknown in /work: ' + body,
                                       [{'name': 'tell', 'arguments': {}}])[0].reason
             self.assertIn('complete target', reason)
+            for suffix in (' "' + body + '"', ' to ' + body):
+                reason = self.refused('agents_act', 'tell unknown in /work' + suffix)
+                self.assertIn('complete target', reason)
         self.assertEqual(self.sent, [])
+
+    def test_ask_diagnoses_a_multiline_agent_brief_before_classifying_its_words(self):
+        brief = 'Open a new tab with Codex in /work with the prompt: ' + 'Review this file.\n' * 90
+        with patch('router.model', side_effect=AssertionError('ranked the payload')), \
+                patch.object(host, 'perform', side_effect=AssertionError('acted on invalid input')):
+            for tool in ('ask_act', 'ask_plan', 'agents_act'):
+                reason = self.refused(tool, brief)
+                self.assertIn('launch prompt', reason)
+                self.assertIn('1024 bytes', reason)
+        for text in ('open codex in /work: small prompt', 'list files: \nopen codex',
+                     'write to /work/note: one\ntwo', 'check the disk: codex\nactive'):
+            self.assertFalse(agents.invalid_agent_payload(text))
 
     def test_missing_text_and_client_commands_explain_the_problem(self):
         for request in ('tell pane 7:', 'tell pane 7: "   "',

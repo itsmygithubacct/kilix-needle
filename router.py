@@ -443,7 +443,7 @@ def route(text: str, model_: Model | None = None) -> Route:
     # message to another job (including words inside the message body).
     import agents
     try:
-        if (agents.subagent_request(text) or agents.pane_directive(text)
+        if (agents.subagent_request(text) or agents.pane_directive(text) or agents.invalid_agent_payload(text)
                 or agents.pane_message(text) is not None):
             return Route(0, "agents", claims=["agents"])
         return _route(text, model_ or model())
