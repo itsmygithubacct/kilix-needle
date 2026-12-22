@@ -603,6 +603,8 @@ def run_agents_request(engine, request: str, options: Options,
         message = agents.pane_message(request)
         if message is not None:
             return _perform_agents(request, [message], options, cwd)
+        if agents.pane_directive(request):
+            return refused(request)  # never reinterpret a broken address as a directory
         # interpret re-parses the same text and refuses *every* proposal if
         # there is no reading. A parsed request whose own calls fail matching
         # (e.g. a resume title ending in "session") can still use a model.
@@ -611,7 +613,7 @@ def run_agents_request(engine, request: str, options: Options,
             return refused(request)
         results = agents.interpret(request, calls)
         if (any(isinstance(r, Refusal) for r in results) and not baseline
-                and not agents.subagent_request(request) and not agents.pane_directive(request)):
+                and not agents.subagent_request(request)):
             try:
                 check_prompt(request)
             except ValueError:

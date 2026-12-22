@@ -195,7 +195,7 @@ def _listing(argv: list[str]) -> dict:
         listing = json.loads(_run(argv))
     except (TypeError, ValueError, json.JSONDecodeError) as error:
         raise AgentsError(f"kilix {argv[0]} returned invalid JSON: {error}") from error
-    if not isinstance(listing, dict):
+    if not isinstance(listing, dict) or not isinstance(listing.get("panes", []), list):
         raise AgentsError(f"kilix {argv[0]} returned an invalid listing")
     return listing
 
@@ -206,7 +206,8 @@ def caller_info() -> tuple[int, str, str | None]:
     pane = listing.get("caller_pane")
     matches = [item for item in listing.get("panes", [])
                if isinstance(item, dict) and item.get("pane_id") == pane]
-    if type(pane) is not int or pane < 1 or len(matches) != 1:
+    # JSON true and 1.0 compare equal to 1 in Python. Neither names a pane.
+    if type(pane) is not int or pane < 1 or len(matches) != 1 or type(matches[0]["pane_id"]) is not int:
         raise AgentsError("the caller's own pane is unknown; run from a Kilix pane")
     item, = matches
     cwd = item.get("cwd") if isinstance(item.get("cwd"), str) else None
@@ -575,7 +576,7 @@ def _broker_id(pane: dict) -> str:
     broker = pane.get("broker")
     if isinstance(broker, dict):
         broker = broker.get("session_id")
-    if not isinstance(broker, str) or not broker:
+    if not isinstance(broker, str) or not broker or not broker.isprintable() or " " in broker:
         raise AgentsError(f"pane {pane.get('pane_id')} has no broker identity")
     return broker
 
@@ -748,7 +749,7 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
                 if dry_run:
                     entry.update(outcome="would", argv=argv)
                     last = {"pane_id": f"<new pane {len(launched) + 1}>",
-                            "agent": action.args["agent"], "broker": "<new pane broker>"}
+                            "agent": action.args["agent"], "broker": "<new-pane-broker>"}
                     launched[f"{action.args['agent']}@{action.args['dir']}"] = last
                     continue
                 result = _listing_result(argv, timeout=60)

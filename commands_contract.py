@@ -1052,7 +1052,9 @@ def _sendable(request, calls):
             if value is None:
                 continue
             bare = unicodedata.normalize('NFKC', value).lstrip(agents._QUOTES_AND_BLANKS)
-            if (not value.strip() or bare and not bare[0].isalnum()
+            # A numbered target needs actual text. Other command shapes
+            # preserve their existing literal treatment of lone quote marks.
+            if (not bare and 'pane' in arguments or bare and not bare[0].isalnum()
                     or bare.lower().rstrip(agents._QUOTES_AND_BLANKS + '.!') in agents._EXIT_WORDS):
                 return False
             rest = rest.replace(value, ' ').replace(_unquoted(value), ' ')

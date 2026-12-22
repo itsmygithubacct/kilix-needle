@@ -140,7 +140,11 @@ class Messages(unittest.TestCase):
         for bad in ('()', '(broker)', '(broker bad)', '(a) (b)', '(pane 8)', '(from pane 1)',
                     '(two words)', '(a/b)', '(a', '(x:y)', '(' + 'x' * 129 + ')'):
             with self.subTest(bad=bad):
-                self.assertIsNone(agents.pane_message('tell pane 7 ' + bad + ': go'))
+                request = 'tell pane 7 ' + bad + ': go'
+                self.assertIsNone(agents.pane_message(request))
+                with patch.object(agents, 'grammar_proposal', side_effect=AssertionError('retried by directory')):
+                    for job in ('agents_act', 'ask_act'):
+                        self.assertTrue(self.refused(job, request))
 
     def test_bad_target_or_caller_never_gets_a_send(self):
         for targets, request in (
@@ -164,6 +168,20 @@ class Messages(unittest.TestCase):
         for self.caller in ({}, {'panes': [{'broker': 'a' * 16}]},
                             {'caller_pane': 1, 'panes': [{'pane_id': 1}]}):
             self.assertTrue(self.refused('ask_act', 'tell pane 7: go'))
+
+    def test_malformed_identities_fail_before_delivery(self):
+        valid = self.caller
+        owner, = valid['panes']
+        for rows in (None, [owner, owner], [dict(owner, pane_id=True)], [dict(owner, pane_id=1.0)],
+                     [dict(owner, broker=' ')], [dict(owner, broker={'session_id': 'a b'})]):
+            self.caller = dict(valid, panes=rows)
+            for job in ('agents_act', 'ask_act'):
+                with self.subTest(job=job, rows=rows):
+                    self.assertTrue(self.refused(job, 'tell pane 7: go'))
+        self.caller = valid
+        for target in (pane(7.0), pane(broker=' '), pane(broker='b\nb')):
+            self.snapshot = [target]
+            self.assertTrue(self.refused('agents_act', 'tell pane 7: go'))
 
     def test_target_is_checked_again_just_before_sending(self):
         for changed in ([], [pane(), pane()], [pane(broker='c' * 16)], [pane(provider='grok')],
@@ -254,7 +272,8 @@ class Messages(unittest.TestCase):
             self.assertFalse(agents.invalid_agent_payload(text))
 
     def test_missing_text_and_client_commands_explain_the_problem(self):
-        for request in ('tell pane 7:', 'tell pane 7: "   "',
+        for request in ('tell pane 7:', 'tell pane 7: "   "', 'tell pane 7: “ ”', "tell pane 7: ''",
+                        'tell pane 7: \u2800',
                         'send a message to the Codex session in Kilix pane 7'):
             self.assertIn('text is missing', self.refused('ask_act', request))
         self.assertIn('client command', self.refused('agents_act', 'tell pane 7: /exit'))
