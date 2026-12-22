@@ -64,11 +64,22 @@ class NavigationAliases(unittest.TestCase):
                 with self.subTest(verb=verb, suffix=suffix):
                     self.assertEqual(self.admitted_target(f'{verb} the monitor pane{suffix}'), 'name:monitor')
 
+    def test_explicit_ids_tab_positions_and_tab_titles_are_distinct(self):
+        for verb in self.VERBS:
+            self.assertEqual(self.admitted_target(f'{verb} pane id 300'), 'id:300')
+            for text, target in (('tab 2', '2'), ('the tab named monitor', 'name:monitor'),
+                                 ('the tab named "first"', 'name:first')):
+                with self.subTest(verb=verb, text=text):
+                    calls, canonical = panes_exact.admitted(f'{verb} {text}')
+                    self.assertEqual(actions.interpret(canonical, calls),
+                                     [actions.Action('go_to_tab', {'tab': target})])
+
     def test_unsupported_or_ambiguous_targets_do_not_gain_a_route(self):
         for verb in self.VERBS:
             for target in ('pane 1234567', 'pane -1', 'pane 1.5', 'the top pane', 'the bottom pane',
                            'the other pane', 'whichever pane', 'the monitor pane in tab 2',
-                           'the pane named', 'pane id 300', 'tab 2', 'the tab named monitor',
+                           'the pane named', 'pane id', 'tab 200', 'the tab named monitor in another window',
+                           'pane id 300 in tab 2', 'tab 2 or 3', 'the other tab',
                            'the monitor pane in another tab', 'the monitor pane across all tabs'):
                 with self.subTest(verb=verb, target=target):
                     self.assertIsNone(panes_exact.admitted(f'{verb} {target}'))

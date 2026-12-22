@@ -31,7 +31,7 @@ def _pane(prefix: str = "") -> str:
     bare = _NAME.format(g=f"{prefix}n")
     return (rf"(?:(?:the\s+)?pane\s+(?:titled|named|called|labell?ed)\s+{titled}"
             rf"|(?:the\s+)?pane[:\s]\s*(?P<{prefix}id>[0-9]{{1,6}})"
-            rf"|(?:the\s+)?pane\s+(?!(?:titled|named|called|labell?ed)\b){bare}"
+            rf"|(?:the\s+)?pane\s+(?!(?:id|titled|named|called|labell?ed)\b){bare}"
             rf"|(?:the\s+)?(?P<{prefix}name>{_WORD})\s+pane){_HERE.format(scope=prefix + 'scope')}")
 
 
@@ -199,7 +199,7 @@ _RESIZE = re.compile(
     rf"(?:,\s*(?:titled|named)\s+{_TITLE},)?)\s+"
     rf"(?P<direction>{'|'.join(DIRECTIONS)})"
     r"(?:\s+by\s+(?P<amount>[0-9]{1,2})(?:\s+(?:cells?|columns?|rows?|lines?))?)?", re.I)
-_FOCUS = r"(?:focus|go\s+to|switch\s+to|jump\s+to|take\s+me\s+to)\s+(?:the\s+)?"
+_FOCUS = r"(?:focus|go\s+to|switch\s+(?:over\s+)?to|jump\s+to|take\s+me\s+to)\s+(?:the\s+)?"
 _TAB_FOCUS = re.compile(_FOCUS + r"tab\s+([0-9]{1,2})", re.I)
 _PANE_ID = re.compile(_FOCUS + r"pane\s+(?:id\s+|#)([0-9]{1,6})", re.I)
 _TAB_TITLE = re.compile(_FOCUS + rf"tab\s+(?:named|called|titled)\s+{_TITLE}", re.I)
