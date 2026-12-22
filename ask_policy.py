@@ -81,15 +81,25 @@ _SUFFIX = re.compile(
     r"|(?:plan|preview)\s+only|as\s+a\s+(?:plan|preview))[\s.!]*$", re.I)
 
 
+def _file_preview(request: str) -> bool:
+    import files_job
+    try:
+        return any(a.kind == "preview_file" for a in files_job.parse(request))
+    except ValueError:
+        return False
+
+
 def preview(request: str) -> tuple[str, bool]:
     """Strip a plan directive, preserving a scoped file preview and payloads."""
     if match := _PREFIX.match(request):
-        import files_job
-        try:
-            if any(a.kind == "preview_file" for a in files_job.parse(request)):
-                return request, False
-        except ValueError:
-            pass
+        # In 'preview "note" in here, plan only', the first word is
+        # part of the file query. The trailing directive governs that read.
+        if tail := _ASIDE.search(request) or _SUFFIX.search(request):
+            query = request[:tail.start()].strip()
+            if _file_preview(query):
+                return query, True
+        if _file_preview(request):
+            return request, False
         body = request[match.end():].strip()
         if len(body) > 1 and body[0] in "'\"" and body.endswith(body[0]) and body.count(body[0]) == 2:
             body = body[1:-1].strip()

@@ -93,11 +93,18 @@ class Preview(unittest.TestCase):
                 self.assertTrue(run.call_args.kwargs['dry_run'])
 
     def test_preserves_literals_and_scoped_file_previews(self):
-        for request in ('preview "notes.txt" in here', 'tell codex in pane 24: plan only',
+        for request in ('preview "notes.txt" in here', 'preview "plan only" in here',
+                        'preview "note" in "./docs/plan only"', 'tell codex in pane 24: plan only',
                         'start codex here with task "Preview changes"', 'rename tab 1 to Plan',
                         'open preview.pdf in the PDF viewer', 'tell codex here: outline the plan only'):
             with self.subTest(request=request):
                 self.assertEqual(ask_policy.preview(request), (request, False))
+
+    def test_trailing_plan_keeps_the_entire_file_preview_query(self):
+        for request in ('preview "notes.txt" in here', 'preview "plan only" in /work'):
+            for ending in (', plan only', ' (preview)', ' --plan', ' as a dry run'):
+                with self.subTest(request=request, ending=ending):
+                    self.assertEqual(ask_policy.preview(request + ending), (request, True))
 
     def test_empty_preview_and_unread_preview_never_try_a_launcher_fallback(self):
         for text in ('preview', 'plan only:', 'preview: nonexistent topic'):
