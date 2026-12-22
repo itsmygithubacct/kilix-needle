@@ -272,9 +272,11 @@ class FramedPhrasing(unittest.TestCase):
                 self.check(text, [call('open_app', app=app)])
         self.check('Display "/home/pleb/x y/plan.4.pdf" in kilix-pdf.',
                    [call('open_app', app='kilix-pdf', file_path='/home/pleb/x y/plan.4.pdf')])
+        self.check('View ./exports/slate.pdf in kilix-pdf',
+                   [call('open_app', app='kilix-pdf', file_path='./exports/slate.pdf')])
         self.refused('Open the notepad and the spreadsheet', 'Open the notepad or the calculator',
                      'open the calculator and work out 18% of 2,350', 'could I get the calculator open?',
-                     'View ./exports/slate.pdf in kilix-pdf', 'Bring the calculator to the foreground',
+                     'Bring the calculator to the foreground',
                      'Open the notepad and the calculator tomorrow')
 
     def test_it_and_there_point_at_the_step_before(self):

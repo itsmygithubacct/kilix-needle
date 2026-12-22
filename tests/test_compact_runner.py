@@ -289,6 +289,29 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(argv[-2:],['--',str(path)])
         self.assertIn('KILIX_APP_AUTO_INSTALL=0',argv)
 
+    def test_relative_pdf_uses_the_callers_directory_in_both_plan_and_launch(self):
+        path=self.root/'Maps'/'May 1.pdf'
+        path.parent.mkdir()
+        path.write_bytes(b'%PDF-1.4\n')
+        request='open "./Maps/May 1.pdf" in kilix-pdf'
+        plan=self.run_request(request,dry_run=True)
+        step=plan['items'][0]['step']
+        self.assertEqual(step['args']['file_path'],str(path))   # readiness evidence
+        self.assertEqual(step['params']['argv'][-2:],['--',str(path)])
+        self.assertEqual(self.mutations(),[])
+        self.run_request(request,expected_plan=plan['plan_id'])
+        self.assertEqual(self.mutations()[0]['params'],step['params'])
+
+    def test_missing_relative_pdf_or_unknown_cwd_cannot_launch(self):
+        request='open missing.pdf in kilix-pdf'
+        with self.assertRaisesRegex(runner.WorkflowError,'readable file'):
+            self.run_request(request)
+        for cwd in (None,'relative'):
+            action=compact.admit(request,compact.exact_calls(request)).actions[0]
+            with self.assertRaisesRegex(runner.WorkflowError,'directory'):
+                self.host.prepare(action,cwd,SOURCE,'test-op')
+        self.assertEqual(self.mutations(),[])
+
     def test_pending_first_action_pauses_later_batch(self):
         self.provider=None
         result=self.run_request('start claude here and open the calculator')

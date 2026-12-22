@@ -41,6 +41,12 @@ kilix-needle ask --commands-backend grammar --plan "open calculator then open no
 kilix-needle ask --commands-backend grammar --yes --operation-id open-tools "open calculator then open notepad"
 ```
 
+Use `open map.pdf in kilix-pdf` or `use the PDF viewer to open "Maps/June 1.pdf"`.
+Relative files use the calling directory. Absolute paths and `~/` paths also
+work. Quote names with spaces. A PDF must already be readable and the viewer
+must be installed. Ask passes one literal path and checks that same document
+when the viewer reports readiness.
+
 `grammar` loads no generative model. `needle3`, `lfm2` and `lfm3` retain that grammar as
 the fast path and validate every model proposal against the same complete
 request. All four modes keep the other Ask jobs' deterministic parsing; their

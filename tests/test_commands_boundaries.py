@@ -39,6 +39,32 @@ class CommandBoundaries(unittest.TestCase):
         self.check('Open /documents/guide.v3.pdf.',
                    [call('open_app', app='kilix-pdf', file_path='/documents/guide.v3.pdf')])
 
+    def test_pdf_aliases_and_relative_literals(self):
+        for path in ('Notes.v3.PDF', './notes.pdf', '../plans/part-3.pdf', 'docs/a.pdf', '~/docs/a.pdf'):
+            wanted = [call('open_app', app='kilix-pdf', file_path=path)]
+            for text in (f'open {path} in kilix-pdf', f'load {path} with the PDF viewer',
+                         f'please use kilix-pdf to view {path}!', f'open {path}',
+                         f'launch the PDF reader with {path}', f'show {path} using kilix-pdf'):
+                with self.subTest(text=text):
+                    self.check(text, wanted)
+                    self.refuse(text + ' if it is ready')
+                    self.assertFalse(contract.admit(text, [call(
+                        'open_app', app='kilix-pdf', file_path=path.lower() + '.pdf')]).actions)
+        for quote in ("'", '"'):
+            path = 'docs/Blue and Red; open notepad.pdf'
+            self.check(f'open {quote}{path}{quote} in kilix-pdf',
+                       [call('open_app', app='kilix-pdf', file_path=path)])
+
+    def test_bad_files_and_surplus_instructions_do_not_become_a_blank_viewer(self):
+        for text in ('open file.pdf in calculator', 'open file.pdf in a different viewer',
+                     'open file.pdf.exe', 'open the file foo.pdf', 'open note.pdf and bar.pdf in kilix-pdf',
+                     'open Notes July.pdf in kilix-pdf', 'open file.pdf and close it',
+                     'open file.pdf in kilix-pdf or delete it', 'open *.pdf', 'open --help.pdf',
+                     'open "$PATH/file.pdf" in kilix-pdf', 'open "https://example.invalid/x.pdf" in kilix-pdf',
+                     'open "bad.pdf." in kilix-pdf', 'open "missing.pdf in kilix-pdf'):
+            with self.subTest(text=text):
+                self.refuse(text)
+
     def test_quoted_paths_keep_literal_punctuation(self):
         for path in ('/projects/birch.', '/projects/birch!', '/projects/Blue and Birch',
                      '/projects/a,b; c', '/projects/../birch'):

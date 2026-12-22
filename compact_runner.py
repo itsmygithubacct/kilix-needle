@@ -136,13 +136,21 @@ class Host:
                 if self.pdf_core:
                     argv.insert(1,'KILIX_PDF_VIEWER_CORE='+self.pdf_core)
                     step['pdf_core']=self.pdf_core
+            if not cwd or not Path(cwd).is_absolute():
+                raise WorkflowError("the calling pane's directory is unknown")
+            directory=ak.resolve_dir('here',cwd=cwd)
             if 'file_path' in a:
                 path=Path(a['file_path']).expanduser()
-                if not path.is_absolute() or not path.is_file() or not os.access(path,os.R_OK):
+                if not path.is_absolute():
+                    path=directory/path
+                    # Readiness must check the same absolute argument. The
+                    # original literal stays in the request and admitted calls.
+                    step['args']['file_path']=str(path)
+                if not path.is_file() or not os.access(path,os.R_OK):
                     raise WorkflowError('the requested PDF is not a readable file')
                 # No shell expansion or punctuation rewriting of file names.
                 argv+=['--',str(path)]
-            params={'argv':argv,'cwd':str(ak.resolve_dir('here',cwd=cwd)),
+            params={'argv':argv,'cwd':str(directory),
                     'title':a['app'],'placement':'new-tab'}
             step.update(kind='app',operation='pane.open',params=params)
         elif action.kind=='agent':

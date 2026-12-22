@@ -55,7 +55,8 @@ _APP_WORDS = {"pdf viewer":"kilix-pdf", "pdf reader":"kilix-pdf",
               "calculator":"kilix-calculator", "notepad":"kilix-notepad",
               "file manager":"kilix-file", **{x:x for x in _APPS}}
 _NOUN = "(?:" + "|".join(map(re.escape, sorted(_APP_WORDS, key=len, reverse=True))) + ")"
-_PATH = r'(?:"(?:[^"\\]|\\.)+"|~?/[^\s;?]+)'
+_PDF_APP = r'(?:the\s+)?(?:kilix-pdf|PDF\s+(?:viewer|reader))'
+_PATH = r'''(?:"(?:[^"\\]|\\.)+"|'[^']+'|~?/[^\s;?]+|[.\w][\w.+@/-]*\.pdf)'''
 _PREAMBLE = re.compile(r"^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|"
                        r"I\s+(?:want|need|would like)\s+(?:you\s+)?to\s+|I['’]d\s+like\s+(?:you\s+)?to\s+)?", re.I)
 _LAUNCH_VERB = r'(?:start(?: up)?|launch|open|run|bring up|get(?: me)?|create|fire up|spin up|kick off)'
@@ -503,6 +504,19 @@ def _call(name, **args):
     return {"name":name, "arguments":args}
 
 
+def _pdf_path(path):
+    """A single PDF name. Relative names stay literal until host preflight."""
+    if (not isinstance(path, str) or not path.casefold().endswith('.pdf')
+            or any(unicodedata.category(c) in ('Cc', 'Cf', 'Cs', 'Zl', 'Zp') for c in path)
+            or len(path.encode()) > 4096):
+        return False
+    if path.startswith(('/', '~/')):
+        return True
+    # No implicit search, other users' homes, URLs, option strings or globbing.
+    return (path == path.strip() and not path.startswith(('~', '-', '$'))
+            and not re.search(r'[:\\*?\[\]]', path) and path.rsplit('/', 1)[-1] != '.pdf')
+
+
 def _app_calls(request):
     text = _without_courtesy(request.strip())
     sentence_end = text == request.strip()
@@ -525,12 +539,10 @@ def _app_calls(request):
     if noun:
         return [_call('open_app', app=_APP_WORDS[noun[1].casefold()])]
     shapes = [
-        r'(?:open|load|show|view)\s+(?P<path>{path})\s+(?:in|with|using)\s+(?:the\s+)?PDF (?:viewer|reader)[.!]?',
-        r'(?:use\s+)?(?:the\s+)?PDF (?:viewer|reader)\s+to\s+(?:open|load|show)\s+(?P<path>{path})[.!]?',
-        r'open\s+(?P<path>{path})[.!]?',
-        r'(?:launch|bring up|start)\s+(?:the\s+)?PDF (?:viewer|reader)\s+(?:with|for|and (?:load|show))\s+(?P<path>{path})[.!]?',
-        r'(?:get\s+)?(?:the\s+)?PDF (?:viewer|reader)\s+to\s+(?:display|open|show)\s+(?P<path>{path})[.!]?',
-        r'(?:display|show)\s+(?P<path>{path})\s+(?:in|with|using)\s+(?:the\s+)?PDF (?:viewer|reader)[.!]?',
+        r'(?:open|load|show|view|display|pull up)\s+(?P<path>{path})\s+(?:in|with|using|into|on)\s+{viewer}',
+        r'(?:(?:use|get)\s+)?{viewer}\s+to\s+(?:open|load|show|view|display)\s+(?P<path>{path})',
+        r'open\s+(?P<path>{path})',
+        r'(?:open|launch|bring up|start|pull up)\s+{viewer}\s+(?:with|on|for|and (?:open|load|show))\s+(?P<path>{path})',
     ]
     # An unquoted PDF path may hold single spaces when that exact file exists
     # (owner decision 2026-11-07). Single-word paths are tried first and keep
@@ -538,15 +550,14 @@ def _app_calls(request):
     spaced = r'~?/[^\s;?"]+(?: [^\s;?"]+)+'
     for path_pattern, is_spaced in ((_PATH, False), (spaced, True)):
         for shape in shapes:
-            matched = re.fullmatch(r'(?:'+shape.format(path=path_pattern)+r')[.!]?',text,re.I)
+            matched = re.fullmatch(r'(?:'+shape.format(path=path_pattern, viewer=_PDF_APP)+r')[.!]?',text,re.I)
             if not matched:continue
             raw = matched['path']
-            path = _literal(raw, sentence_end=sentence_end and matched.end('path')==len(text))
+            path = (raw[1:-1] if raw.startswith("'") else
+                    _literal(raw, sentence_end=sentence_end and matched.end('path')==len(text)))
             if is_spaced and not (isinstance(path,str) and _path_exists(path, directory=False)):
                 return None
-            if (not isinstance(path,str) or not path.startswith(('/','~/'))
-                    or not path.casefold().endswith('.pdf')
-                    or any(unicodedata.category(ch) in ('Cc','Cf','Zl','Zp') for ch in path)):
+            if not _pdf_path(path):
                 return None
             return [_call('open_app',app='kilix-pdf',file_path=path)]
     return None
@@ -935,7 +946,7 @@ def _frame_calls(clause, payload=None):
         if 'f' in kinds and _F_PDF_SHAPES.fullmatch(folded):
             named = [value for kind, value in tokens if kind == 'x']
             path = next(values[int(value)] for kind, value in tokens if kind == 'f')
-            if named != ['kilix-pdf'] or not path.startswith(('/', '~/')) or len(path.encode()) > 4096:
+            if named != ['kilix-pdf'] or not _pdf_path(path):
                 return None
             return [_call('open_app', app='kilix-pdf', file_path=path)], meta
         return None
