@@ -640,8 +640,8 @@ def run_agents_request(engine, request: str, options: Options,
     """One agents-job request, as the same record as run_request."""
     import agents
 
-    def refused(request):
-        record = {"request": request, "status": 1, "items": [], "note": agents.why_not(request)}
+    def refused(request, reason=None):
+        record = {"request": request, "status": 1, "items": [], "note": reason or agents.why_not(request)}
         record["hint"] = _hint("agents", request, record)
         return record
 
@@ -658,14 +658,19 @@ def run_agents_request(engine, request: str, options: Options,
         if calls is None:
             return refused(request)
         results = agents.interpret(request, calls)
-        if (any(isinstance(r, Refusal) for r in results) and not baseline
-                and not agents.subagent_request(request)):
+        unmatched = any(isinstance(r, Refusal) for r in results)
+        if unmatched or len(results) > 1:
+            # Only a single exact action gets the extended input range.
+            # Keep the previous bounds for both batches and engine proposals.
             try:
                 check_prompt(request)
             except ValueError:
-                pass  # outside the engine's domain, keep the actual matching error
+                if not unmatched:
+                    return refused(request, "this request combines multiple agent actions. "
+                                   "Send each action in a separate request")
             else:
-                return None
+                if unmatched and not baseline and not agents.subagent_request(request):
+                    return None
         return _perform_agents(request, results, options, cwd, confirm=confirm, exact=True)
 
     return _recorded("agents", engine, request, options,
