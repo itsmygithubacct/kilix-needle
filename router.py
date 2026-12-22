@@ -499,13 +499,17 @@ def _route(text: str, model_: Model | None) -> Route:
     # socket. In Ask the complete Kilix inventory query is read-only.
     import pane_inventory
     inventory = pane_inventory.parse(text)
-    if inventory and inventory.details:
+    if inventory:
         return Route(0, "panes", claims=["panes"])
     import tmux_job
     if tmux_job.lists_hierarchy(text):
         return Route(0, "tmux", claims=["tmux"])
     found = claims(text)
     common = dict(claims=found)
+    if set(found) == {"pty", "tmux"} and tmux_job.parse(text)["operation"] == "list":
+        # Both controllers own a session list. A topic score cannot tell
+        # which one's inventory the person meant.
+        return Route(2, None, candidates=list(found), **common)
     ranking = []
     top, threshold, confident = None, None, False
     if model_ is not None:

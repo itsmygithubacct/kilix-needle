@@ -11,10 +11,11 @@ import router
 
 class Inventory(unittest.TestCase):
     def test_inventory_is_claimed_by_the_routed_panes_job(self):
-        for request in ('panes', 'tabs', 'list panes', 'show me all tabs',
+        for request in ('panes', 'tabs', 'list panes', 'show tabs', 'show panes', 'show me all tabs',
                         'Please list Kilix panes and tabs.'):
             with self.subTest(request=request), FakeKilix(desktop()) as fake:
                 self.assertTrue(router._claims_panes(request))
+                self.assertEqual(router._route(request, None).job, 'panes')
                 server = mcp_server.Server(lambda *args: self.fail('inventory loaded the model'))
                 result = server.call_tool('kilix_ask_plan', {'request': request})
                 record = result['structuredContent']

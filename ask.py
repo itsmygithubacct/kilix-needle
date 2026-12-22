@@ -190,6 +190,11 @@ def _none(request: str) -> dict:
 
 
 def _clarify(request: str, candidates: list, note: str = "") -> dict:
+    if set(candidates) == {"pty", "tmux"}:
+        return {"request": request, "status": 1, "items": [],
+                "note": note or "Choose the session controller. Nothing was run.",
+                "hint": "  |  ".join(f"{router.NAMED[job][0]} 'list sessions'"
+                                     for job in ("pty", "tmux"))}
     shown = [job for job in candidates if job in PHRASES] or list(router.RUNS)
     return {"request": request, "status": 1, "items": [],
             "note": note or "not sure which job this is for; nothing was run",

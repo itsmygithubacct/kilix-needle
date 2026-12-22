@@ -116,6 +116,17 @@ class Pipeline(unittest.TestCase):
             self.assertIn(f"for the {cli.split()[-1]} job", record["note"])
             self.assertEqual(jobs.runs, [])
 
+    def test_a_session_list_names_both_controllers_until_one_is_specified(self):
+        jobs = FakeJobs()
+        for text in ("list sessions", "show sessions"):
+            record = ask.ask(text, jobs, act=True, assume_yes=True)
+            self.assertEqual(record["route"]["stage"], "clarify")
+            self.assertIn("kilix-needle tmux --socket /abs/socket", record["hint"])
+            self.assertIn("kilix-needle pty", record["hint"])
+            self.assertEqual(jobs.runs, [])
+        for text in ("list tmux sessions", "list sessions windows and panes"):
+            self.assertEqual(ask.ask(text, jobs, act=True)["route"]["job"], "tmux")
+
     def test_logs_handoff_is_an_accepted_cli_command(self):
         from needle_logs.cli import _parser
         for term in ("error", "two words", "-option", "don't expand $HOME"):
@@ -383,6 +394,15 @@ class Cli(unittest.TestCase):
             status, _out = self.main(["--agent", "--yes", "close tab 2"])
             closed = [c for c in fake.calls() if c[0][0] == "close-tab"]
         self.assertEqual((status, len(closed)), (0, 1))     # as before routing
+
+    def test_an_unsure_human_route_stops_at_the_only_admitted_plan(self):
+        for text in ("close tab 2", "split right"):
+            unsure = route(2, candidates=["panes", "files"], p=0.5)
+            with FakeKilix(desktop()) as fake, mock.patch.object(router, "route", return_value=unsure):
+                status, out = self.main(["--yes", "--json", text])
+                self.assertEqual(status, 1)
+                self.assertIn("planned, not run", json.loads(out)["note"])
+                self.assertEqual(fake.calls(), [])
 
     def test_the_no_verb_default_never_acts_on_a_clarification_or_a_failure(self):
         cases = {"clarification": dict(return_value=route(2, candidates=["system", "agents"], p=0.5)),

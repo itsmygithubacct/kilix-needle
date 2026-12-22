@@ -920,15 +920,15 @@ def _handle_routed(args, panes_engine, request: str, modes: dict) -> int:
     """The no-verb default: route the request (ask.py) and run the chosen job.
 
     This entry point always meant the panes job. A sure route (stage 0 or 1)
-    runs its job. At stage 2 the panes job still answers when its plan is the
-    only one that admits the request, as it did before routing; a
+    runs its job. At stage 2 the agent interface keeps the original panes
+    fallback when it alone admits the request. People see the plan. A
     clarification or a router error runs nothing. A panes answer prints
     exactly what the panes job prints; JSON gains `route`."""
     import ask
     routed_jobs, stack = ask.cli_jobs(args, interactive=False, engines={"panes": panes_engine})
     with stack:
         record = ask.ask(request, routed_jobs, act=not modes["dry_run"],
-                         assume_yes=modes["assume_yes"], default="panes")
+                         assume_yes=modes["assume_yes"], default="panes" if modes["agent"] else None)
     route = record.get("route") or {}
     if route.get("stage") in ("clarify", "error"):
         record["hint"] = (record.get("hint", "") + f"  |  to send it to the panes job: "
