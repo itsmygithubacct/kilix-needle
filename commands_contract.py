@@ -551,11 +551,14 @@ def _app_calls(request):
     noun = re.fullmatch(r'(?:open|launch|start(?: up)?|bring up|show|get)\s+(?:the\s+)?('+_NOUN+r')(?:\s+application|\s+running|\s+open)?'+session+r'[.!]?', text, re.I)
     if noun:
         return [_call('open_app', app=_APP_WORDS[noun[1].casefold()])]
+    # A viewer identifies the object in "open the file ... in kilix-pdf".
+    # Without it a bare relative filename with spaces still needs quotes.
+    pdf = r'(?:(?:the\s+)?(?:PDF\s+)?file\s+)?(?P<path>{path})'
     shapes = [
-        r'(?:open|load|show|view|display|pull up)\s+(?P<path>{path})\s+(?:in|with|using|into|on)\s+{viewer}',
-        r'(?:(?:use|get)\s+)?{viewer}\s+to\s+(?:open|load|show|view|display)\s+(?P<path>{path})',
+        r'(?:open|load|show|view|display|pull up)\s+' + pdf + r'\s+(?:in|with|using|into|on)\s+{viewer}',
+        r'(?:(?:use|get)\s+)?{viewer}\s+to\s+(?:open|load|show|view|display)\s+' + pdf,
         r'open\s+(?P<path>{path})',
-        r'(?:open|launch|bring up|start|pull up)\s+{viewer}\s+(?:with|on|for|and (?:open|load|show))\s+(?P<path>{path})',
+        r'(?:open|launch|bring up|start|pull up)\s+{viewer}\s+(?:with|on|for|and (?:open|load|show))\s+' + pdf,
     ]
     # An unquoted PDF path may hold single spaces when that exact file exists
     # (owner decision 2026-11-07). Single-word paths are tried first and keep

@@ -58,6 +58,8 @@ Controls and settings changes keep their own checks. The compact tools above
 still handle their supported launches, including `open notepad in a new tab`.
 
 Use `open map.pdf in kilix-pdf` or `use the PDF viewer to open "Maps/June 1.pdf"`.
+When naming a viewer, you can say `open the file map.pdf in kilix-pdf`.
+Quote the whole name if it starts with the words “the file”.
 Relative files use the calling directory. Absolute paths and `~/` paths also
 work. Quote names with spaces. A PDF must already be readable and the viewer
 must be installed. Ask passes one literal path and checks that same document

@@ -98,6 +98,8 @@ class CommandBoundaries(unittest.TestCase):
         for path in ('Notes.v3.PDF', './notes.pdf', '../plans/part-3.pdf', 'docs/a.pdf', '~/docs/a.pdf'):
             wanted = [call('open_app', app='kilix-pdf', file_path=path)]
             for text in (f'open {path} in kilix-pdf', f'load {path} with the PDF viewer',
+                         f'open the file {path} in kilix-pdf', f'use the PDF viewer to load file {path}',
+                         f'launch kilix-pdf with the PDF file {path}',
                          f'please use kilix-pdf to view {path}!', f'open {path}',
                          f'launch the PDF reader with {path}', f'show {path} using kilix-pdf'):
                 with self.subTest(text=text):
@@ -106,9 +108,9 @@ class CommandBoundaries(unittest.TestCase):
                     self.assertFalse(contract.admit(text, [call(
                         'open_app', app='kilix-pdf', file_path=path.lower() + '.pdf')]).actions)
         for quote in ("'", '"'):
-            path = 'docs/Blue and Red; open notepad.pdf'
-            self.check(f'open {quote}{path}{quote} in kilix-pdf',
-                       [call('open_app', app='kilix-pdf', file_path=path)])
+            for path in ('docs/Blue and Red; open notepad.pdf', 'the file Blue and Red.pdf'):
+                self.check(f'open {quote}{path}{quote} in kilix-pdf',
+                           [call('open_app', app='kilix-pdf', file_path=path)])
 
     def test_bad_files_and_surplus_instructions_do_not_become_a_blank_viewer(self):
         for text in ('open file.pdf in calculator', 'open file.pdf in a different viewer',
