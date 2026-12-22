@@ -504,7 +504,7 @@ def _foreground(pane: dict) -> str:
     return ", ".join(dict.fromkeys(names)) or str(process.get("name") or "nothing Kilix can name")
 
 
-def find_pane(pane: str, *, agent: str | None = None, broker: str | None = None,
+def find_pane(pane: str, *, agent: str | None = None, broker: str | None = None, label: str | None = None,
               caller_pane: int | None = None, snapshot: list | None = None) -> dict:
     """The coding-agent pane a request names by number, verified; never a guess.
 
@@ -512,7 +512,8 @@ def find_pane(pane: str, *, agent: str | None = None, broker: str | None = None,
     broker, the pane must have exactly that broker; it must hold a live
     coding-agent session that Kilix reads (`coding_session` with a provider
     the agents job messages), of the agent the request names when it names
-    one, reporting an absolute working directory and a readable state. A
+    one, with the exact requested label if given, reporting an absolute
+    working directory and a readable state. A
     shell, an editor, a tmux client or anything else is refused here, before
     anything is typed. The caller still checks the state it may send in and
     binds the broker it observed, as for a session found by directory.
@@ -551,6 +552,17 @@ def find_pane(pane: str, *, agent: str | None = None, broker: str | None = None,
                           f"({coding.get('provider')!r}); nothing is sent")
     if agent is not None and provider != agent:
         raise AgentsError(f"pane {number} holds a {provider} session, not {agent}; nothing is sent")
+    if label is not None:
+        # A pane title may be stale. It cannot override a session title.
+        title = coding.get("title")
+        if title is None or title == "":
+            title = item.get("title")
+        lookup = "Check the current session with 'kilix panes list --json'."
+        if not isinstance(title, str) or not title.strip():
+            raise AgentsError(f"cannot verify label {label!r} in pane {number} because the live session "
+                              f"has no readable title. {lookup}")
+        if title != label:
+            raise AgentsError(f"label {label!r} does not match the live session title in pane {number}. {lookup}")
     cwd = coding.get("cwd") or item.get("cwd")
     if not isinstance(cwd, str) or not Path(cwd).is_absolute():
         raise AgentsError(f"the session in pane {number} reports no working directory; nothing is sent")
@@ -753,7 +765,8 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
             target = None if "pane" in action.args else action.args["session"]
             if "pane" in action.args:
                 target_info = find_pane(action.args["pane"], agent=action.args.get("agent"),
-                                        broker=action.args.get("broker"), caller_pane=get_caller()[0])
+                                        broker=action.args.get("broker"), label=action.args.get("label"),
+                                        caller_pane=get_caller()[0])
                 pane_id = target_info["pane_id"]
                 coding = target_info["coding_session"]
                 target_agent = PROVIDER_AGENT[coding["provider"]]
@@ -804,7 +817,7 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
                 # session, including the broker even if it wasn't named.
                 pane = target_info if dry_run else find_pane(
                     str(pane_id), agent=target_agent, broker=_broker_id(target_info),
-                    caller_pane=get_caller()[0])
+                    label=action.args.get("label"), caller_pane=get_caller()[0])
                 coding = target_info["coding_session"]
                 current = pane["coding_session"]
                 if (current.get("session_id") != coding.get("session_id")

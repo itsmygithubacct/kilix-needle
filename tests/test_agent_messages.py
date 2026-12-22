@@ -91,6 +91,57 @@ class Messages(unittest.TestCase):
         self.assertEqual(result['items'][0]['delivery'], 'queued')
         self.assertEqual(self.sent[0][-2], 'Check this.')
 
+    def test_label_is_part_of_the_exact_address_for_both_tools(self):
+        for job in ('ask', 'agents'):
+            for target in (pane(provider='grok', title='grok-build'),
+                           dict(pane(provider='grok'), title='grok-build')):
+                self.snapshot, self.sent = [target], []
+                request = f'Message Grok in Kilix pane 7 (grok-build) (broker {BROKER}): review (2)'
+                plan = self.call(job + '_plan', request)
+                self.assertEqual(plan['status'], 0, plan)
+                self.assertIn('pane 7 (grok-build) with broker ' + BROKER, plan['items'][0]['summary'])
+                self.assertEqual(self.sent, [])
+                self.assertEqual(self.call(job + '_act', request)['status'], 0)
+                self.assertEqual(self.sent, [['agent-control', 'send', '7', '--expect-broker', BROKER,
+                                             '--text', 'review (2)', '--submit']])
+
+    def test_a_label_is_never_guessed_or_ignored(self):
+        request = 'Tell pane 7 (build): run'
+        for tool in ('ask_plan', 'ask_act', 'agents_plan', 'agents_act'):
+            for target in (pane(title='Build'), pane(title='build-1'), pane(title='build '),
+                           dict(pane(title='other'), title='build')):
+                self.snapshot = [target]
+                reason = self.refused(tool, request)
+                self.assertIn("label 'build' does not match", reason)
+                self.assertIn('pane 7', reason)
+                self.assertIn('kilix panes list --json', reason)
+            self.snapshot = [pane(cwd='/work/build', session_id='build')]
+            self.assertIn('cannot verify label', self.refused(tool, request))
+        self.snapshot = [pane(title='build')]
+        self.assertIn('holds a codex', self.refused('ask_act', 'tell grok in pane 7 (build): run'))
+        self.assertIn('broker', self.refused('agents_act', 'tell pane 7 (build) broker ' + 'c' * 16 + ': run'))
+        self.assertIn('missing', self.refused('agents_act', 'tell pane 7 (build)'))
+        for later in (pane(), pane(title='new'), pane(title='build', session_id='two')):
+            self.snapshot, self.later = [pane(title='build')], [later]
+            self.assertTrue(self.refused('agents_act', request))
+
+    def test_label_cannot_be_dropped_rewritten_or_proposed_by_a_model(self):
+        for request in ('tell pane 7 (Build.1_test): go', 'message pane 7 (Build.1_test) "go"'):
+            calls = commands_contract.exact_calls(request)
+            self.assertEqual(agents.pane_message(request).args['label'], 'Build.1_test')
+            self.assertFalse(commands_contract.admit(request, calls, published=True).actions)
+            for change in ('new', None):
+                altered = dict(calls[0]['arguments'])
+                if change:
+                    altered['label'] = change
+                else:
+                    del altered['label']
+                self.assertFalse(commands_contract.admit(request, [dict(calls[0], arguments=altered)]).actions)
+        for bad in ('()', '(broker)', '(broker bad)', '(a) (b)', '(pane 8)', '(from pane 1)',
+                    '(two words)', '(a/b)', '(a', '(x:y)', '(' + 'x' * 129 + ')'):
+            with self.subTest(bad=bad):
+                self.assertIsNone(agents.pane_message('tell pane 7 ' + bad + ': go'))
+
     def test_bad_target_or_caller_never_gets_a_send(self):
         for targets, request in (
                 ([], 'tell pane 7: go'),

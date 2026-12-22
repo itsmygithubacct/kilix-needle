@@ -197,9 +197,7 @@ _PANE_SPAN = re.compile(contract.PANE_SPAN, re.I)
 
 
 def targets(request):
-    """[{'pane', 'broker'}]: each session the request names by its Kilix pane,
-    outside quotes, as written; 'broker' is None when it names none. A
-    suggestion copies these, never a number of its own."""
+    """Each pane, optional label and broker outside quotes, copied as written."""
     outside = request
     for start, end, _ in _quotes(request):
         outside = outside[:start] + _GONE * (end - start) + outside[end:]
@@ -208,7 +206,13 @@ def targets(request):
         broker = match['broker'] or match['paren']
         found.append({'pane': match['pane'],
                       'broker': broker if broker and contract._BROKER_ID.fullmatch(broker) else None})
+        if match['label']:
+            found[-1]['label'] = match['label']
     return found
+
+
+def _pane_key(args):
+    return args['pane'], args.get('label'), args.get('broker')
 
 
 def spans(request):
@@ -294,7 +298,7 @@ def describe(call, texts=()):
     if 'pane' in args:
         who = (f"the existing {args['agent'].capitalize()} session" if 'agent' in args
                else 'the existing coding-agent session')
-        where = f" in pane {args['pane']}" + (f" with broker {args['broker']}" if 'broker' in args else '')
+        where = ' in ' + contract.pane_location(args)
     if name == 'wait_for_agent':
         return f"wait for {who}{where} to finish its turn"
     if name == 'message_agent':
@@ -377,7 +381,7 @@ def refusal(request, calls):
     if NOT_OFFERED.search(plain):
         return 'unsupported'
     pools = {'directory': paths, 'file_path': paths, 'task': texts, 'text': texts, 'model': models,
-             'pane': [found['pane'] for found in panes], 'broker': [found['broker'] for found in panes]}
+             **{key: [found.get(key) for found in panes] for key in contract.PANE_FIELDS}}
     for call in calls:
         name, args = call['name'], call['arguments']
         agent = name.split('_')[1] if name.startswith('start_') else args.get('agent')
@@ -393,10 +397,8 @@ def refusal(request, calls):
         return 'repeated'
     if _left_out(calls, paths, texts, directions):
         return 'unused'
-    if any({key: call['arguments'].get(key) for key in ('pane', 'broker')} not in panes for call in calls
-           if 'pane' in call['arguments']) or any(found['pane'] not in [call['arguments'].get('pane') for call in calls]
-                                                  for found in panes):
-        return 'unused'     # a pane the plan leaves out, or a pane paired with another broker
+    if {_pane_key(call['arguments']) for call in calls if 'pane' in call['arguments']} != set(map(_pane_key, panes)):
+        return 'unused'     # a missing pane or a different pairing of pane, label and broker
     used = [call['name'].split('_')[1] if call['name'].startswith('start_') else
             call['arguments'].get('agent') or call['arguments'].get('app') for call in calls]
     if set(agents + apps) - set(used):
@@ -684,9 +686,9 @@ def _walk_panes(request, masked, plain, panes):
         return 'sender'     # "from pane 4, tell pane 9": the pane that sends is no target
     if re.search(r'\bbroker\b', masked, re.I) and any(found['broker'] is None for found in panes):
         return 'target'     # a broker the copier cannot take as written (not lowercase hex)
-    unique = {(found['pane'], found['broker']) for found in panes}
-    if len({pane for pane, _ in unique}) < len(unique):
-        return 'target'     # one pane with two brokers, or with and without one
+    unique = set(map(_pane_key, panes))
+    if len({key[0] for key in unique}) < len(unique):
+        return 'target'     # one pane with different labels or brokers
     if re.search(r'\bpanes?\b', WALK_SAME_PANE.sub(' ', plain), re.I) or len(unique) > 1 and WALK_SAME_PANE.search(plain):
         return 'target'     # a pane not named by its number, or "the same pane" with two to choose from
     bound, at = _walk_bound(masked)
@@ -760,7 +762,7 @@ def _variants(calls, paths=(), directions=(), panes=()):
         if 'pane' in call['arguments']:
             for target in panes:
                 if target['pane'] != call['arguments']['pane']:
-                    args = {key: value for key, value in call['arguments'].items() if key not in ('pane', 'broker')}
+                    args = {key: value for key, value in call['arguments'].items() if key not in contract.PANE_FIELDS}
                     args.update({key: value for key, value in target.items() if value is not None})
                     out.append(calls[:number] + [{'name': call['name'], 'arguments': args}] + calls[number + 1:])
         elif call['name'] != 'open_app':
@@ -890,7 +892,7 @@ def walk(request, choose):
         args = {}
         if name in ('wait_for_agent', 'message_agent') and panes:
             # "Which session": each pane named, and each agent named without one.
-            sessions = {f"pane {found['pane']}": f"the session in pane {found['pane']}"
+            sessions = {f"pane {found['pane']}": "the session in " + contract.pane_location(found)
                         + (f", a {AGENTS[bound[found['pane']]]} session" if bound.get(found['pane']) in AGENTS else '')
                         for found in panes}
             sessions.update({agent: f'the {AGENTS[agent]} session not named by a pane' for agent in free})
@@ -902,9 +904,7 @@ def walk(request, choose):
                 target = next(found for found in panes if f"pane {found['pane']}" == key)
                 if bound.get(target['pane']):
                     args['agent'] = bound[target['pane']]
-                args['pane'] = target['pane']
-                if target['broker']:
-                    args['broker'] = target['broker']
+                args.update({key: value for key, value in target.items() if value is not None})
         elif name in ('wait_for_agent', 'message_agent'):
             args['agent'] = (fixed('agent', agents[0]) if len(agents) == 1 else
                              ask('agent', state, f"Which agent's session is {this} about?",

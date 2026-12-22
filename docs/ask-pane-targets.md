@@ -18,6 +18,7 @@ first:
     Send this message to the Codex instance in Kilix pane 77: review PLAN-B.md
     Send a message to the running Codex agent in pane 266: ...
     Message the session in pane 7: ...
+    Tell Grok in pane 7 (grok-build): review the tests
     tell claude in pane 2: ...
     Tell the grok session in pane 119: ...
     Tell existing Codex pane 544 broker 0c9e1f2a3b4d5e6f: ...
@@ -28,6 +29,14 @@ first:
     tell the codex session in pane 9 "run the tests"
     wait for the claude session in pane 23 to finish
     wait for pane 31 to finish, then tell it "next batch"
+
+A label in parentheses after the number must match the live session title
+exactly, including case. Use a single name of up to 128 ASCII letters,
+digits, dots, underscores or hyphens, starting with a letter or digit.
+The word `broker` is reserved. A broker id can follow the label.
+Check `coding_session.title` in `kilix panes list --json`. When the session has
+no title, Ask checks the pane's `title`. A different or missing title stops
+the request. A directory name, provider or partial title cannot verify a label.
 
 After a colon the message is the rest of the request, as for `tell claude
 here: ...`; without one it must be quoted. A message is at most 1024 bytes and
@@ -62,6 +71,7 @@ and refuses, with the reason, unless:
 
 - the pane exists and is not the pane the request comes from;
 - its broker is the one the request names, when it names one;
+- any label matches the title at planning time and again before delivery;
 - it holds a live coding-agent session Kilix reads (a `coding_session` whose
   provider the agents job messages): a shell, an editor, a tmux client or
   any other program is refused, and nothing is sent into tmux;
@@ -71,7 +81,7 @@ and refuses, with the reason, unless:
   idle). A session waiting on an approval or a menu takes nothing, since a
   submitted line could answer it.
 
-The plan binds the pane's number and the broker it observed. When you
+The plan binds the pane number, broker and session id when available. When you
 confirm, the plan is checked again (a replaced pane, another agent or another
 directory there means "the planned target or caller changed; review a new plan
 and confirm again"), and just before sending the pane is checked once more.

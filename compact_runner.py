@@ -106,10 +106,17 @@ class Host:
         return action_backend.dispatch(request)
 
     def _target(self,step):
-        pane=next((p for p in self.snapshot() if p.get('pane_id')==step['target']['pane_id']),None)
-        if pane is None:raise WorkflowError('the target pane is gone')
-        if ak._broker_id(pane)!=step['target']['broker']:
-            raise WorkflowError('the target pane identity changed')
+        args=step.get('args',{})
+        if 'pane' in args:
+            pane=ak.find_pane(args['pane'],agent=step['agent'],broker=step['target']['broker'],
+                              label=args.get('label'),caller_pane=step.get('caller_pane'),snapshot=self.snapshot())
+            if pane['coding_session'].get('session_id')!=step.get('session_id'):
+                raise WorkflowError('the target session changed')
+        else:
+            pane=next((p for p in self.snapshot() if p.get('pane_id')==step['target']['pane_id']),None)
+            if pane is None:raise WorkflowError('the target pane is gone')
+            if ak._broker_id(pane)!=step['target']['broker']:
+                raise WorkflowError('the target pane identity changed')
         coding=pane.get('coding_session') or {}
         observed_cwd=coding.get('cwd') or pane.get('cwd')
         if (ak.PROVIDER_AGENT.get(coding.get('provider'))!=step['agent']
@@ -159,8 +166,9 @@ class Host:
                 # A session named by its pane: verified there, then held to the
                 # same state rules and bound to the broker observed now.
                 pane=ak.find_pane(a['pane'],agent=a.get('agent'),broker=a.get('broker'),
-                                  caller_pane=source['pane_id'],snapshot=self.snapshot())
+                                  label=a.get('label'),caller_pane=source['pane_id'],snapshot=self.snapshot())
                 coding=pane['coding_session']
+                step.update(caller_pane=source['pane_id'],session_id=coding.get('session_id'))
                 agent=ak.PROVIDER_AGENT[coding['provider']]
                 directory=Path(coding.get('cwd') or pane['cwd']).resolve()
             else:

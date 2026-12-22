@@ -1072,8 +1072,9 @@ def why_not(request: str) -> str:
     if marker and len(body.strip().encode(errors="replace")) > 1024:
         return payload_limit("message" if message else "launch prompt")
     if message:
+        import commands_contract
         if ((marker and not body.strip(_QUOTES_AND_BLANKS))
-                or (not marker and re.search(r"\bpane\s+\d+\s*$", low))):
+                or (not marker and commands_contract.addresses_pane(head, address_only=True))):
             return "the message text is missing. Add a colon and the text after the target"
         if marker:
             bare = normalize(body).lstrip(_QUOTES_AND_BLANKS)
