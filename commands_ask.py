@@ -133,9 +133,25 @@ class Session:
         if not decision.admission.actions:
             return {**metadata, 'status': 1, 'items': [], 'note': decision.admission.reason}
         kwargs = dict(operation_id=operation_id, cwd=self.cwd, host=self.host, journal=self.journal)
+
+        def invoke(*, dry=False, **options):
+            # The bare CLI and Ask must both return a record for host errors.
+            # A lost receipt during execution is not evidence of a refusal.
+            import agents_kilix
+            import kilix
+            try:
+                if dry:
+                    options['dry_run'] = True
+                return compact_runner.run(request, decision.calls, **options, **kwargs)
+            except (compact_runner.WorkflowError, agents_kilix.AgentsError,
+                    kilix.KilixError, OSError, ValueError) as error:
+                return {'status': 1, 'items': [{'outcome': 'refused' if dry else 'uncertain',
+                                                'reason': str(error)}],
+                        'note': '' if dry else 'Check this operation ID before retrying.'}
+
         plan = None if dry_run else self.previews.pop(request, None)
         if plan is None:
-            plan = compact_runner.run(request, decision.calls, dry_run=True, **kwargs)
+            plan = invoke(dry=True)
         automatic = human and _automatic(plan, decision, metadata)
         if dry_run:
             self.previews[request] = plan
@@ -144,7 +160,7 @@ class Session:
         if not assume_yes and not automatic and not confirm(render(plan) + '\nRun this plan? [y/N] '):
             return {**plan, **metadata, 'status': 1, 'note': 'not run',
                     'items': [{**item, 'outcome': 'declined'} for item in plan['items']]}
-        done = compact_runner.run(request, decision.calls, expected_plan=plan['plan_id'], **kwargs)
+        done = invoke(expected_plan=plan['plan_id'])
         if human and len(done['items']) <= len(plan['items']):
             done = {**done, 'items': [_describe_result(item, preview.get('step') or {})
                                      for item, preview in zip(done['items'], plan['items'])]}

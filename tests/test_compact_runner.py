@@ -257,6 +257,50 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('Close the new pane 90', ask.render(result))
         self.assertEqual(len(self.mutations()), 1)
 
+    def test_human_no_verb_cli_uses_the_verified_launcher_without_folder_trust(self):
+        import needle_cli
+        self.provider = 'codex'
+        with patch.object(runner, 'Host', return_value=self.host), \
+                patch.object(runner, 'Journal', return_value=self.journal), \
+                patch.object(ak, 'perform', side_effect=AssertionError('legacy launch')), \
+                patch.object(needle_cli, 'open_runtime', side_effect=AssertionError('model')), \
+                patch.object(needle_cli, '_terminal_confirm', side_effect=AssertionError('asked')), \
+                redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(needle_cli.main(['--json', 'start codex here']), 0)
+            record = json.loads(output.getvalue())
+        self.assertEqual(record['route']['job'], 'commands')
+        request, = self.mutations()
+        self.assertEqual(request['operation'], 'agent.launch')
+        self.assertIs(request['params']['trust_folder'], False)
+
+    def test_no_verb_preview_of_named_pdf_and_pane_message_never_acts(self):
+        import needle_cli
+        self.provider = 'codex'
+        (self.root / 'A B.pdf').write_bytes(b'%PDF-1.4\n')
+        for text in ('preview open "A B.pdf" in kilix-pdf', 'plan: tell codex in pane 90: review'):
+            with self.subTest(text=text), patch.object(runner, 'Host', return_value=self.host), \
+                    patch.object(runner, 'Journal', return_value=self.journal), \
+                    patch.object(needle_cli, 'open_runtime', side_effect=AssertionError('model')), \
+                    redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(needle_cli.main(['--yes', '--json', text]), 0)
+                self.assertTrue(json.loads(output.getvalue())['preview'])
+                self.assertEqual(self.mutations(), [])
+
+    def test_no_verb_preflight_error_returns_one_record_without_a_fallback(self):
+        import needle_cli
+        self.copies = 2
+        self.provider = 'codex'
+        with patch.object(runner, 'Host', return_value=self.host), \
+                patch.object(runner, 'Journal', return_value=self.journal), \
+                patch.object(ak, 'perform', side_effect=AssertionError('legacy fallback')), \
+                patch.object(needle_cli, 'open_runtime', side_effect=AssertionError('model')), \
+                redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(needle_cli.main(['--json', '--yes', 'tell codex here: check docs']), 1)
+        record = json.loads(output.getvalue())
+        self.assertEqual(record['items'][0]['outcome'], 'refused')
+        self.assertTrue(record['items'][0]['reason'])
+        self.assertEqual(self.mutations(), [])
+
     def test_preflighted_viewer_runs_without_a_prompt_but_never_claims_early_success(self):
         path = self.root / 'Atlas.pdf'
         path.write_bytes(b'%PDF-1.4\n')

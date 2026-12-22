@@ -143,7 +143,7 @@ class Jobs:
         if record is not None:
             # A job can fail after acting. Never replace its receipt with
             # another proposal for the compact command tools.
-            if (self.commands is not None and not admits(job, record)
+            if (self.commands is not None and self.commands.backend != 'grammar' and not admits(job, record)
                     and not record.get("items")):
                 return self.commands.run(request, dry_run=dry_run, assume_yes=assume_yes,
                                          confirm=self.confirm, human=not self.agent)
@@ -494,9 +494,14 @@ def cli_jobs(args, *, interactive: bool, engines: dict | None = None) -> tuple:
         commands = commands_ask.Session(
             backend, provider=providers.get, cwd=os.getcwd(),
             model_only=args.commands_model_only, operation_id=args.operation_id)
+    elif not args.agent:
+        # Bare human CLI. Prefer the same checked launch, PDF and messaging
+        # protocol as Ask. Other requests retain the caller's job engines.
+        import commands_ask
+        commands = commands_ask.Session(cwd=os.getcwd())
 
     def engine(job):
-        if commands is not None:
+        if backend:
             if job == 'apps':
                 return commands_ask.Catalog('catalog grammar')
             if job == 'system' and backend != 'grammar':
