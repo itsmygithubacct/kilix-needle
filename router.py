@@ -253,6 +253,17 @@ def _apps_calls(text):
     return [call for _order, call, _action in _apps_admitted(text)[1]]
 
 
+def catalog_calls(text):
+    """One unambiguous catalog instruction, accounting for the entire input."""
+    import apps
+    calls = _apps_calls(text)
+    actions = apps.interpret(text, calls)
+    if (len(actions) == 1 and isinstance(actions[0], apps.Action)
+            and apps.explicit(text, actions[0])):
+        return calls
+    return []
+
+
 def _claims_apps(text):
     """The apps job's exact controls (audio, music, voice, text size) read it, or
     its launch and settings calls are all admitted and no clause they leave

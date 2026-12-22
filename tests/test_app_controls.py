@@ -464,7 +464,9 @@ class ReviewR18(unittest.TestCase):
                 mock.patch("sys.stdout", new_callable=io.StringIO), \
                 mock.patch("sys.stderr", new_callable=io.StringIO):
             self.assertEqual(needle_cli.main(["apps", "show", "text", "size"]), 0)
-            self.assertEqual(needle_cli.main(["apps", "hide", "the", "clock"]), 2)
+            self.assertEqual(needle_cli.main(["apps", "--dry-run", "hide", "the", "clock"]), 0)
+            broken.assert_not_called()
+            self.assertEqual(needle_cli.main(["apps", "where", "are", "my", "voice", "settings?"]), 2)
 
     def test_an_error_marked_or_malformed_reply_runs_and_scores_nothing(self):  # KN-R18-04, -05
         import evaluate

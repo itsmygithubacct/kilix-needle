@@ -211,6 +211,7 @@ def parse(request: str) -> Control | None:
 def run(control: Control, request: str, options, confirm) -> dict:
     """Share CLI/MCP confirmation and record semantics without loading a model."""
     import app_controls_backend as backend
+    import ask_policy
     record = {"request": request, "status": 0, "note": "", "items": []}
     item = {"kind": control.family, "args": asdict(control),
             "summary": f"{control.family}: {control.operation}"}
@@ -220,9 +221,17 @@ def run(control: Control, request: str, options, confirm) -> dict:
         step = backend.prepare(control, under_overlay=options.under_overlay)
         item["summary"] = step.summary
         item["plan"] = step.public()
+        needs_yes = control.mutates
+        if getattr(options, "human", False) and not options.agent:
+            effect = "control_change" if control.mutates else "control_status"
+            needs_yes = not ask_policy.mark(record, effect, exact=True, unique=True)
+            if options.review and not options.review.matches(options.dry_run, 0, step):
+                item.update(outcome="refused", reason="the control target or value changed, review it again")
+                record["status"] = 1
+                return record
         if options.dry_run:
             item["outcome"] = "would"
-        elif control.mutates and not options.assume_yes and (
+        elif needs_yes and not options.assume_yes and (
                 options.agent or not confirm(f"  {step.summary}? [y/N] ")):
             item.update(outcome="skipped", reason="needs a person's yes (--yes or confirm_risky)")
             record["status"] = 1

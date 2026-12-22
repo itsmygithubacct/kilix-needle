@@ -66,8 +66,13 @@ Every call passes `apps.py`'s checks:
   so the yes rules below don't rely on them.
 
 **What needs a yes:**
-- Every launch and every settings change asks first. Opening the settings
-  screen changes nothing and doesn't ask.
+- For a person, one exact installed launch or settings screen opens
+  immediately. A settings change, a batch or a model-only proposal needs
+  confirmation. Set `KILIX_ASK_CONFIRM=always` to ask even for the first two.
+  An interactive confirmation covers only the plan shown, including whether
+  a launch may install. If that changes, review the new plan.
+- The agent and MCP paths still require authorization for launches and
+  changes. Opening a settings screen changes nothing.
 - `--yes` and MCP `confirm_risky` give that yes only to a plain request:
   each action in a canonical form ("open solitaire", "hide the clock",
   "disable doom", "set pane cpu to auto"), and every other part of the
@@ -82,8 +87,8 @@ Every call passes `apps.py`'s checks:
   (Chawan, the model store, the tmux manager, the camera wall, the region
   painter) and the host tools install or update inside their own commands,
   so they always wait for a person.
-- A launch opens a new tab, never the pane you asked from, with every Kilix
-  install switch off.
+- A launch opens a new tab. Unless a person expressly confirms the possible
+  installation, every Kilix install switch stays off.
 - Known issue: a launched program that exits at once still records `done`
   (the tab opened).
 - Known issue (KN-R16-04): a request that says something the checks refuse

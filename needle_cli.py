@@ -684,18 +684,24 @@ def run_apps_request(engine, request: str, options: Options,
         # Exact, model-independent controls (audio, music, voice, text size,
         # status): one whole request, one typed action (app_controls.py).
         found = app_controls.parse(request)
-        return None if found is None else app_controls.run(found, request, options, confirm)
+        if found is not None:
+            return app_controls.run(found, request, options, confirm)
+        if options.human and not options.agent:
+            import router
+            if calls := router.catalog_calls(request):
+                return run_apps_calls(request, calls, options, confirm, exact=True)
+        return None
     return _recorded("apps", engine, request, options, lambda request, calls: run_apps_calls(
         request, getattr(engine, "translate", lambda c: c)(calls), options, confirm),
         exact=control)
 
 
 def run_apps_calls(request: str, calls: list, options: Options,
-                   confirm: Callable[[str], bool] = _terminal_confirm) -> dict:
+                   confirm: Callable[[str], bool] = _terminal_confirm, *, exact=False) -> dict:
     """Interpret, confirm and perform apps-job calls.
 
-    Every launch and settings change needs a yes (review R12: "should I hide
-    the clock?" once hid it with no one asked). A yes given in advance (--yes,
+    The human CLI can open one exact installed app or settings screen. A
+    settings change always needs a yes. A yes given in advance (--yes,
     MCP confirm_risky) gives it only for an action the request states plainly,
     and for a launch only of something already installed: a launch that may
     install always waits for a person. Opening the settings screen changes
@@ -727,17 +733,30 @@ def run_apps_calls(request: str, calls: list, options: Options,
         # may go unaccounted for: a plan says so too (review KN-R16-204).
         record["note"] = f"a person's confirmation is required: {unplain}"
     broken = False
-    for action in actions:
+    human = options.human and not options.agent
+    for index, action in enumerate(actions):
         entry = {"kind": action.kind, "args": dict(action.args)}
         items.append(entry)
         step = apps_kilix.resolve(action)
         entry["summary"] = step.summary
+        if human:
+            automatic = ask_policy.mark(record, action.kind if step.ready else "install",
+                                        exact=exact, unique=step.ready, count=len(results))
+            if options.review and not options.review.matches(
+                    options.dry_run, index, (results, step, exact)):
+                entry.update(outcome="refused", reason="the app or install plan changed, review it again")
+                record["status"] = 1
+                return record
         if options.dry_run:
             entry["outcome"] = "would"
             continue
         needs_yes = hold or broken or action.kind in apps.SIDE_EFFECT_KINDS
         waived = (options.assume_yes and not hold and not broken and unplain is None
                   and step.ready)
+        if human:
+            needs_yes = not automatic
+            waived = (waived and exact) or bool(
+                options.review and options.review.confirmed and not hold and not broken)
         # A request that isn't plain is shown whole, so the person sees what
         # else it says ("hide the clock later") and not only the action.
         question = (f"  {step.summary}? [y/N] " if unplain is None
@@ -763,6 +782,8 @@ def run_apps_calls(request: str, calls: list, options: Options,
             broken = True
             continue
         entry["outcome"] = "done"
+        if human and step.tab is not None:
+            entry["undo"] = "Close the new tab when finished."
     return record
 
 

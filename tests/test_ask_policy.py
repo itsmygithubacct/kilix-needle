@@ -114,3 +114,84 @@ class HumanPanes(unittest.TestCase):
                 status, questions, calls, _output = self.exercise(request, answer=True)
                 self.assertEqual((status, questions), (0, 1))
                 self.assertEqual(len(calls), 0 if request.startswith(('list', 'show')) else 1)
+
+
+class HumanApps(unittest.TestCase):
+    def exercise(self, text, *, answer=False, ready=True):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        import ask
+        import commands_ask
+        jobs = ask.Jobs(lambda _: commands_ask.NoProposal(), None, confirm=self.fail, agent=False)
+        with patch('apps_kilix._ready', side_effect=ready if isinstance(ready, list) else None,
+                   return_value=ready), patch('apps_kilix.perform') as perform, \
+                patch('app_controls_backend.perform', return_value={}) as control, \
+                patch.object(ask, '_yes', return_value=answer) as asked, redirect_stdout(StringIO()) as out:
+            status = ask.interactive('apps: ' + text, jobs)
+            return status, asked.call_count, perform, control, out.getvalue()
+
+    def test_open_installed_catalog_entry_and_settings_screen(self):
+        for text in ('open the weather app', 'play minesweeper', 'open the voice settings'):
+            with self.subTest(text=text):
+                status, questions, perform, _control, output = self.exercise(text)
+                self.assertEqual((status, questions), (0, 0), output)
+                self.assertIn('Close the new tab', output)
+                self.assertEqual(perform.call_count, 1)
+                self.assertFalse(perform.call_args.kwargs['install'])
+
+    def test_only_personal_install_confirmation_counts(self):
+        import needle_cli
+        with patch('apps_kilix._ready', return_value=False), patch('apps_kilix.perform') as perform:
+            record = needle_cli.run_apps_request(None, 'open the weather app',
+                needle_cli.Options(human=True, assume_yes=True), lambda _: False)
+            self.assertEqual(record['status'], 1)
+            perform.assert_not_called()
+        for answer in (False, True):
+            status, questions, perform, _, output = self.exercise(
+                'open the weather app', ready=False, answer=answer)
+            self.assertIn('may install first', output)
+            self.assertEqual((status, questions, perform.call_count), (int(not answer), 1, int(answer)))
+            if answer:
+                self.assertTrue(perform.call_args.kwargs['install'])
+
+    def test_readiness_change_cannot_expand_or_replace_a_plan(self):
+        for steps in ([True, False], [False, True]):
+            status, _, perform, _, output = self.exercise('open the weather app', ready=steps, answer=True)
+            self.assertEqual(status, 1, output)
+            self.assertIn('changed', output)
+            perform.assert_not_called()
+
+    def test_model_alone_cannot_skip_the_question(self):
+        import needle_cli
+        import router
+        text = 'open the weather app'
+        with patch('apps_kilix._ready', return_value=True), patch('apps_kilix.perform') as perform:
+            record = needle_cli.run_apps_calls(text, router.catalog_calls(text),
+                needle_cli.Options(human=True, assume_yes=True), lambda _: False)
+            self.assertEqual(record['status'], 1)
+            perform.assert_not_called()
+
+    def test_control_status_runs_but_mutations_wait(self):
+        self.assertEqual(self.exercise('list audio devices')[:2], (0, 0))
+        for text in ('set speech rate to 200 wpm', 'hide the clock'):
+            for answer in (False, True):
+                with self.subTest(text=text, answer=answer):
+                    status, questions, app, control, output = self.exercise(text, answer=answer)
+                    self.assertEqual((status, questions, app.call_count + control.call_count),
+                                     (int(not answer), 1, int(answer)), output)
+
+    def test_control_device_identity_checked_again_after_consent(self):
+        import app_controls
+        from app_controls_backend import Step
+        text = 'mute microphone'
+        steps = [Step(app_controls.parse(text), 'mute', device={'index': index}) for index in (2, 3)]
+        with patch('app_controls_backend.prepare', side_effect=steps):
+            status, questions, _, control, output = self.exercise(text, answer=True)
+            self.assertEqual((status, questions), (1, 1), output)
+            control.assert_not_called()
+
+    @patch.dict('os.environ', {'KILIX_ASK_CONFIRM': 'always'})
+    def test_ask_even_for_app_launch_and_status(self):
+        for text in ('open the weather app', 'open the voice settings', 'list audio devices'):
+            status, questions, app, control, _ = self.exercise(text)
+            self.assertEqual((status, questions, app.call_count + control.call_count), (1, 1, 0))

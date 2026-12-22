@@ -12,6 +12,9 @@ On the command line, `--yes` is that same advance yes. For an agent
 (`--agent --yes`) it carries exactly the authority `confirm_risky` does, as
 for every kilix-needle job. `--agent` without `--yes` never changes anything.
 All changes, including pause, mute, speech and recording, require confirmation.
+Status and device lists run immediately for people unless
+`KILIX_ASK_CONFIRM=always`. An interactive approval covers the device and
+values shown. A changed target or level needs a new review.
 Queries run directly. Plans may read audio devices or query the running player;
 they never send a mutation, start a daemon, or change settings. Host commands
 are checked at execution, so a plan alone does not prove a dependency is ready.
