@@ -87,6 +87,20 @@ class PanePhrases(unittest.TestCase):
         self.assertNotIn('pane_scope', action.args)
         self.assertEqual(action.args['command'], 'echo in this tab 2')
 
+    def test_a_second_submission_or_unexplained_instruction_cannot_disappear(self):
+        for text in ('type "pwd" in pane 301 then hit Enter and press Enter',
+                     'type "pwd" in pane 301; type it', 'type "pwd" in pane 301 and run it then run it',
+                     'in pane 301 type and press enter "pwd" then press enter',
+                     'type "pwd" and hit return in pane 301 and press enter',
+                     'type "pwd" in pane 301 then find the pane',
+                     'type "pwd" in pane 301 &&', 'type "echo Ａ" in pane 301',
+                     'split right and run a shell and run a shell'):
+            with self.subTest(text=text):
+                self.assertIsNone(panes_exact.admitted(text))
+        text = 'type "echo press enter" in pane 301 and press Enter'
+        calls, _ = panes_exact.admitted(text)
+        self.assertEqual(calls[0]['arguments']['command'], 'echo press enter')
+
     def test_resize_checks_both_identifiers_before_acting(self):
         data = desktop()
         data[0]["tabs"][1]["windows"][0]["columns"] = 80

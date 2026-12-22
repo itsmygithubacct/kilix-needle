@@ -289,6 +289,9 @@ def read(request: str) -> tuple[list, str] | None:
         pane = _first(found, "tq", "ts", "tb", "tw", "id", "nq", "ns", "nb", "nw", "name")
         args = {"pane": pane}
         if kind == "run_in_pane":
+            group = next(key for key in ("sq", "dq", "bq", "uq") if found.get(key))
+            if len(_PRESS.findall(text[:m.start(group)] + " " + text[m.end(group):])) > 1:
+                return None
             command = _first(found, "sq", "dq", "bq")
             if command is None:
                 command = found.get("uq") or ""
@@ -327,8 +330,8 @@ _OPEN_STOP = re.compile(r"[.;,]?\s*(?:and\s+)?then\s+stop\s*[.!]?\s*$", re.I)
 
 def _open_slots(text: str):
     # "... to the right of the pane I am running in. It should run a shell. Then stop."
-    for _ in range(3):
-        text = _OPEN_STOP.sub("", _OPEN_SHELL_SENTENCE.sub("", text)).strip()
+    text = _OPEN_STOP.sub("", text).strip()
+    text = _OPEN_SHELL_SENTENCE.sub("", text).strip()
     match = _OPEN_SPLIT.fullmatch(text)
     if not match:
         return None
@@ -358,13 +361,25 @@ _RUN_END = re.compile(r"\s+\(?(?:and\s+(?:then\s+)?(?:press|hit)|then\s+(?:press
                       r"(?:shell\s+prompt|@PANE@)|@PANE@)(?=\W|$)|[.;]\s|[.;]?\s*$", re.I)
 _RUN_NEUTRAL = re.compile(r"[.;,]?\s*(?:then\s+stop|do\s+not\s+do\s+anything\s+else|nothing\s+else|"
                           r"that'?s\s+all)\s*[.!]?\s*$", re.I)
-_RUN_WORDS = frozenset("""
-in into a the this tab pane type run enter execute and press hit return key then at shell prompt of its
-exact exactly command please now it following find locate that
-""".split())
+# Match the order of the remaining words after extracting the command
+# and pane. A vocabulary check alone can lose a second instruction.
+_IN_PANE = r"(?:in|into) (?:(?:the |its )?(?:shell )?prompt of )?@PANE@"
+_AT_PROMPT = r"(?: at (?:a|the|its) (?:shell )?prompt)?"
+_SUBMIT = r"(?:,? (?:and )?(?:then )?(?:press|hit) (?:enter|return)(?: key)?)?"
+_INPUT = (r"(?:type|run|enter|execute)(?: and (?:run|execute|press enter(?: on)?))?"
+          r"(?: (?:(?:the|this) )?(?:(?:exact|following) )?command)?(?: exactly)?:?")
+_INSTRUCTION = rf"{_INPUT} @CMD@{_AT_PROMPT}{_SUBMIT}"
+_RUN_FRAME = re.compile(
+    rf"{_IN_PANE}{_AT_PROMPT} ?,? (?:please )?{_INSTRUCTION}|"
+    rf"{_INSTRUCTION} (?:{_IN_PANE}|\({_IN_PANE} ?\)){_AT_PROMPT}{_SUBMIT}|"
+    rf"{_INPUT} {_IN_PANE}{_SUBMIT} @CMD@|"
+    rf"(?:find|locate) @PANE@{_AT_PROMPT} ?[.,;] (?:then )?{_INSTRUCTION}(?: in that pane)?", re.I)
+_PRESS = re.compile(r"\b(?:press|hit)\s+(?:enter|return)\b", re.I)
 
 
 def _run_slots(text: str):
+    if "@PANE@" in text or "@CMD@" in text:
+        return None
     for _ in range(3):
         text = _RUN_NEUTRAL.sub("", text).strip()
     panes = list(_RUN_PANE.finditer(text))
@@ -402,15 +417,13 @@ def _run_slots(text: str):
                 or not all(_SHELL_ARGUMENT.fullmatch(w) for w in words[1:]):
             return None
         rest = rest[:verb.end()] + " @CMD@ " + rest[end.start():]
-    if not _RUN_VERB.search(rest.replace("@CMD@", "x")) and not re.search(r"\b(?:type|run|enter|execute)\b", rest, re.I):
-        return None
-    # Masking the command and target above leaves only the framing words.
-    # Keep a current-tab restriction, reject other scope and stray numbers.
-    rest, scoped = re.subn(r"\bin\s+(?:this|the\s+current)\s+tab\b", " ", rest, flags=re.I)
-    if scoped > 1 or re.search(r"\btabs?\b|\d", rest, re.I):
-        return None
-    left = [w for w in re.findall(r"[\w@][\w@']*", rest) if w not in ("@PANE@", "@CMD@")]
-    if any(w.lower() not in _RUN_WORDS for w in left):
+    # Keep a current-tab restriction, only before the instruction or
+    # attached to its target. A number in the command itself stays literal.
+    rest = " ".join(rest.split()).rstrip(" .;")
+    rest, scoped = re.subn(r"(?:^|(?<=@PANE@) )in (?:this|the current) tab\b",
+                           "", rest, flags=re.I)
+    rest = rest.lstrip(" ,") if scoped else rest
+    if scoped > 1 or len(_PRESS.findall(rest)) > 1 or not _RUN_FRAME.fullmatch(rest):
         return None
     words_found = {"id": found.get("id"), "nw": found.get("n")}
     args = {"pane": pane, "command": command}
@@ -435,7 +448,11 @@ def admitted(request: str) -> tuple[list, str] | None:
         return None
     # The legacy validator suppresses some phantom model-supplied names.
     # An explicit literal must reach the controller intact or fail entirely.
-    title = found[0]["arguments"].get("name")
+    args = found[0]["arguments"]
+    for field in ("command", "program"):
+        if field in args and (args[field] not in request or results[0].args.get(field) != args[field]):
+            return None
+    title = args.get("name")
     if title is not None and (results[0].args.get("name") != title or title.startswith("-")
                               or title not in request):
         return None
