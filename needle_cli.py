@@ -41,8 +41,9 @@ import sys
 import time
 from typing import Callable
 
-from actions import LEGACY_TOOLS, Action, Refusal, interpret, inventory_unit, plain
+from actions import LEGACY_TOOLS, Action, Refusal, interpret, plain
 import app_controls
+import pane_inventory
 import asset
 import history
 import jobs
@@ -188,25 +189,13 @@ def run_request(engine: Engine, request: str, options: Options,
     """
     def exact(request):
         # Inventory never goes through the model's action proposals.
-        unit = inventory_unit(request)
-        if unit is not None:
+        query = pane_inventory.parse(request)
+        if query is not None:
             try:
                 tree = kilix.snapshot(under_overlay=options.under_overlay)
+                items = pane_inventory.items(query, tree)
             except kilix.KilixError as error:
                 return {"request": request, "status": 1, "items": [], "note": str(error)}
-            items = []
-            for tab in tree.tabs:
-                if "tabs" in unit:
-                    items.append({"kind": "list_tabs", "args": {}, "outcome": "done",
-                                  "tab_id": tab["id"], "title": tab.get("title", ""),
-                                  "summary": f"tab {tab['id']}: {tab.get('title', '')}"})
-                if "panes" in unit:
-                    for pane in tab.get("windows", []):
-                        items.append({"kind": "list_panes", "args": {}, "outcome": "done",
-                                      "pane_id": pane["id"], "tab_id": tab["id"],
-                                      "title": pane.get("title", ""),
-                                      "summary": f"pane {pane['id']} in tab {tab['id']}: "
-                                                 f"{pane.get('title', '')}"})
             return {"request": request, "status": 0, "note": "", "items": items}
         # "help" sent as a request answers with the jobs, not a refused open_tab.
         if re.fullmatch(r"\s*(?:(?:show|print|get)\s+(?:me\s+)?(?:the\s+)?)?(?:help|usage|--help|-h)"
@@ -237,6 +226,9 @@ def run_request(engine: Engine, request: str, options: Options,
                 record = run_agents_calls(request, launch, options)
                 record["job"] = "agents"
                 return record
+            if pane_inventory.inspection(request):
+                return {"request": request, "status": 1, "items": [],
+                        "note": "no complete pane inspection matched"}
             return None
         calls, canonical = found
         # Checked and confirmed as the canonical sentence it was read as; the

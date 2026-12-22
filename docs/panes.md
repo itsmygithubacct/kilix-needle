@@ -42,6 +42,23 @@ typed command. A tab titled "next", "previous" or "last", or a pane titled or
 running "next", "previous" or a side ("left", "above"), makes that word
 ambiguous, and it is refused.
 
+## Inspect panes without changing them
+
+`list panes`, `list tabs` and `show panes and tabs` read one snapshot of the
+current Kilix window. For the foreground command too, try these requests.
+
+- `show pane 215`
+- `inspect the pane named "release build"`
+- `show details for panes 215 and 307`
+- `list id, title and command for panes titled editor, build and "test log"`
+- `list all panes with their IDs, titles and commands`
+
+Each selector must match exactly one pane. A title matches the entire title,
+ignoring case, even if another pane runs a program by that name. Numeric IDs
+and quoted titles stay distinct. A failed lookup returns no partial list.
+The command field gives the foreground program name. Arguments and screen
+contents stay private. For tmux capture use the tmux job with its socket.
+
 ## Why it asks, and what it refuses
 
 Needle's confidence score gates nothing. On the pinned engine, "close tab 2

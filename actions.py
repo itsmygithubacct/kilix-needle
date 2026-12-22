@@ -26,15 +26,10 @@ DIRECTIONS = ("wider", "narrower", "taller", "shorter")
 
 
 def inventory_unit(request: str) -> str | None:
-    """Recognize a complete inventory request, including bare plural nouns."""
-    match = re.fullmatch(
-        r"\s*(?:(?:please|can you|could you|would you)\s+)*"
-        r"(?:(?:list|show|get|enumerate)(?:\s+me)?\s+"
-        r"(?:(?:all|the|my|open|existing|current|kilix)\s+)*|"
-        r"(?:(?:all|the|my|existing|current|kilix)\s+)*)"
-        r"(?P<unit>panes(?:\s+and\s+tabs)?|tabs(?:\s+and\s+panes)?)"
-        r"(?:\s+please)?[\s.!?]*", request, re.I)
-    return " ".join(match["unit"].lower().split()) if match else None
+    """The requested units, only for a complete inventory query."""
+    import pane_inventory
+    query = pane_inventory.parse(request)
+    return query.unit if query else None
 
 
 def _target(what: str, choices: str) -> dict:

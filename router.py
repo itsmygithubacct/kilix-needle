@@ -484,6 +484,12 @@ def _other_reader(part: str, model_: Model | None, threshold: float | None, job:
 
 
 def _route(text: str, model_: Model | None) -> Route:
+    # "show pane N" can also mean tmux capture, which needs a separate
+    # socket. In Ask the complete Kilix inventory query is read-only.
+    import pane_inventory
+    inventory = pane_inventory.parse(text)
+    if inventory and inventory.details:
+        return Route(0, "panes", claims=["panes"])
     found = claims(text)
     common = dict(claims=found)
     ranking = []

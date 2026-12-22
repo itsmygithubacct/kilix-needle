@@ -86,3 +86,84 @@ class Inventory(unittest.TestCase):
                         "list panes and open a tab", "show panes then close pane 128"):
             with self.subTest(request=request):
                 self.assertIsNone(actions.inventory_unit(request))
+
+
+class PaneDetails(unittest.TestCase):
+    def query(self, text, data=None, tool="kilix_ask_plan"):
+        server = mcp_server.Server(lambda *a: self.fail("read loaded the model"))
+        with FakeKilix(data or desktop()) as fake:
+            result = server.call_tool(tool, {"request": text})
+            self.assertFalse([call for call in fake.calls() if call[0] != ["list"]])
+        return result["structuredContent"]
+
+    def test_exact_inspection_has_priority_over_tmux_without_a_socket(self):
+        for text in ("show pane 200", "show pane 200 details", "inspect the Kilix pane #200",
+                     "get info on pane id 200", "Could you show me details for pane 200?",
+                     "find the pane titled editor", "describe pane named 'Editor'"):
+            with self.subTest(text=text):
+                self.assertEqual(router.route(text).job, "panes")
+                self.assertEqual(router._route(text, None).job, "panes")
+                result = self.query(text)
+                self.assertEqual(result["status"], 0)
+                item, = result["items"]
+                self.assertEqual((item["pane_id"], item["tab_id"], item["command"]),
+                                 (200, 20, "vim"))
+                self.assertIn("vim", item["summary"])
+        self.assertEqual(router.route("show tmux pane %12").job, "tmux")
+
+    def test_list_keeps_target_order_and_exact_titles(self):
+        data = desktop()
+        panes = data[0]["tabs"][2]["windows"]
+        panes[1]["title"] = "editor and tests"
+        panes[2]["title"] = "100"
+        for text, ids in (
+            ("list id, title and command for panes 302, 100 and 200", [302, 100, 200]),
+            ("list panes 301 and pane 302 with their ids, titles, and commands", [301, 302]),
+            ('list panes named "editor and tests" and "100" (id, title, command)', [301, 302]),
+            ('show the id, title, command of the panes titled htop, editor and "100"', [201, 200, 302]),
+            ("list all panes including id title and command", [100, 200, 201, 300, 301, 302]),
+        ):
+            with self.subTest(text=text):
+                result = self.query(text, data, "kilix_act")
+                self.assertEqual([i["pane_id"] for i in result["items"]], ids)
+                self.assertTrue(all(i["command"] for i in result["items"]))
+
+    def test_no_partial_or_fuzzy_match(self):
+        data = desktop()
+        data[0]["tabs"][2]["windows"][1]["title"] = "EDITOR"
+        for text in ("show pane named editor", "show panes 200 and 988",
+                     "show panes named htop and edit", "show pane named vim"):
+            with self.subTest(text=text):
+                result = self.query(text, data)
+                self.assertEqual(result["status"], 1)
+                self.assertEqual(result["items"], [])
+
+    def test_inventory_requires_a_complete_reading(self):
+        for text in ("show pane", "show pane 0", "show pane -2", "show pane 201.2",
+                     "show pane 100 in tab 11", "show pane named logs or lint",
+                     "show pane 301 when ready", "show pane 301 then close it",
+                     "show panes 100 and rename tab 4", "list panes 101,",
+                     "list id, title and secret for panes 100 and 200",
+                     "list panes named 'unterminated", "list panes 100 or 200",
+                     "show pane 301 details except command", "show pane 100 and 200",
+                     "show pane 100 and quit", "show pane 301 if it exists",
+                     "show the pane on the right", "show pane 301 last 5 lines"):
+            with self.subTest(text=text):
+                self.assertIsNone(actions.inventory_unit(text))
+
+    def test_bad_inspection_never_reaches_a_mutating_fallback(self):
+        for text in ("show pane 200 and close pane 100", "show pane 200 in tab 8",
+                     "list all panes 100", "inspect pane 200 if ready"):
+            with self.subTest(text=text):
+                self.assertEqual(self.query(text, tool="kilix_act")["status"], 1)
+
+    def test_command_is_only_the_program_and_rendering_is_plain_text(self):
+        data = desktop()
+        pane = data[0]["tabs"][0]["windows"][0]
+        pane["foreground_processes"][0]["cmdline"] += ["private-argument"]
+        pane["title"] = "bad\x1b[0m\nline"
+        row, = self.query("show pane 100", data, "kilix_plan")["items"]
+        self.assertEqual(row["command"], "tail")
+        self.assertNotIn("private-argument", repr(row))
+        self.assertNotIn("\x1b", row["summary"])
+        self.assertNotIn("\n", row["summary"])
