@@ -490,6 +490,9 @@ def _route(text: str, model_: Model | None) -> Route:
     inventory = pane_inventory.parse(text)
     if inventory and inventory.details:
         return Route(0, "panes", claims=["panes"])
+    import tmux_job
+    if tmux_job.lists_hierarchy(text):
+        return Route(0, "tmux", claims=["tmux"])
     found = claims(text)
     common = dict(claims=found)
     ranking = []

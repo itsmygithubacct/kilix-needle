@@ -26,7 +26,7 @@ hyphens, with a letter, digit or underscore first and at most 128 characters.
 
 | Request form | Meaning |
 | --- | --- |
-| `list sessions` | List exact session IDs, names and pane IDs |
+| `list sessions` or `list sessions, windows and panes` | List session IDs, names and window counts, with each pane's stable ID, window index and pane index |
 | `new session NAME [in "/absolute/directory"]` | Start a named session |
 | `read TARGET [last N lines]` | Capture bounded pane text |
 | `send "TEXT" to TARGET` | Insert literal text without Enter |

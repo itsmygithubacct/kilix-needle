@@ -52,6 +52,35 @@ class Grammar(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(tmux_job.parse(text), expected)
 
+    def test_session_hierarchy_is_one_socket_bound_list(self):
+        import router
+        sessions = [{"id": "$2", "name": "docs", "windows": 1,
+                     "panes": [{"id": "%4", "window": 0, "index": 1}]}]
+        for text in ("list sessions windows and panes", "list sessions, windows, and panes",
+                     "show me all tmux sessions with their windows and panes",
+                     "please enumerate the sessions, windows and panes, thanks."):
+            with self.subTest(text=text):
+                self.assertEqual(tmux_job.parse(text), {"operation": "list"})
+                self.assertEqual(router.route(text).job, "tmux")
+                self.assertEqual(router._route(text, None).job, "tmux")
+                for plan in (False, True):
+                    with mock.patch("tmux_backend.dispatch", side_effect=lambda r: reply(
+                            r, sessions=sessions)) as call:
+                        result = tmux_cli.mcp({"request": text, "socket": "/private/unit"}, plan=plan)
+                        call.assert_called_once_with({"schema": "kilix.tmux.request/v1",
+                                                      "socket": "/private/unit",
+                                                      "operation": "list", "dry_run": plan})
+                        self.assertEqual(result["result"]["data"]["sessions"], sessions)
+                with self.assertRaises(ValueError):
+                    tmux_cli.mcp({"request": text})
+        self.assertFalse(tmux_job.lists_hierarchy("list sessions"))
+        for text in ("list sessions in one window", "list sessions windows or panes",
+                     "show sessions windows and panes matching build",
+                     "list sessions windows and panes then close session foo",
+                     "list windows and panes if running", "list sessions, windows and active panes"):
+            with self.subTest(text=text), self.assertRaises(tmux_job.Refused):
+                tmux_job.parse(text)
+
     def test_literal_text_and_name_edges_are_preserved(self):
         for text in ('echo "hi"', "a\tb", "read session x and close it", "echo $(date)", "café", "  x  "):
             with self.subTest(text=text):

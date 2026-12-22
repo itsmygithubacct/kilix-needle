@@ -32,8 +32,23 @@ _TARGET_WORDS = r"(?:(?:the\s+)?(?:tmux\s+)?(?:session|pane|target)\s+)?"
 _UNIT = r"(?:tmux\s+)?session"
 _HEAD = re.compile(r"^(?:(?:please|can you|could you|would you|kindly)\s+)+", re.I)
 _TAIL = re.compile(r"(?:,?\s+(?:please|thanks|thank you))?[.!]*$", re.I)
+# The controller's list already includes each pane's window and pane index.
+# Keep the whole hierarchy a single read, with the socket supplied separately.
+_JOIN = r"(?:\s*,\s*(?:and\s+)?|\s+(?:and\s+)?)"
+_HIERARCHY = (rf"sessions(?:{_JOIN}|\s+with\s+(?:their\s+)?)windows"
+              rf"{_JOIN}panes")
+_LIST = re.compile(r"(?:list|show|enumerate)(?:\s+me)?\s+(?:all\s+)?(?:the\s+)?"
+                   rf"(?:tmux\s+)?(?:sessions|(?P<hierarchy>{_HIERARCHY}))", re.I)
+
+
+def lists_hierarchy(text: str) -> bool:
+    """Distinct from PTY's unqualified 'list sessions'."""
+    match = _LIST.fullmatch(_TAIL.sub("", _HEAD.sub("", text.strip())))
+    return bool(match and match["hierarchy"] and not controls(text))
+
+
 _FORMS = (
-    ("list", re.compile(r"(?:list|show)\s+(?:(?:all|the)\s+)?(?:tmux\s+)?sessions", re.I)),
+    ("list", _LIST),
     ("new", re.compile(rf"(?:new|(?:create|open|start)(?:\s+a)?(?:\s+new)?)\s+{_UNIT}"
                        rf"\s+(?:(?:named|called)\s+)?(?P<name>{_NAME})"
                        rf"(?:\s+in\s+(?:directory\s+)?(?P<cwd>{_PATH}))?", re.I)),
@@ -97,6 +112,8 @@ def parse(request: str) -> dict:
     if not found:
         raise Refused("unsupported or compound tmux request. " + USAGE)
     operation, match = found
+    if operation == "list":
+        return {"operation": "list"}
     args = {k: v for k, v in match.groupdict().items() if v is not None}
     for key in ("name", "new_name"):
         if key in args and not re.fullmatch(_NAME, args[key]):
