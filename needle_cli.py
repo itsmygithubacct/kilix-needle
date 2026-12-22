@@ -674,11 +674,11 @@ def run_agents_request(engine, request: str, options: Options,
                      exact=exact, check=agents.check_request)
 
 
-def _review_agents(record, actions, options, cwd, confirm, exact):
+def _review_agents(record, actions, options, cwd, confirm, exact, targets):
     """Review the legacy CLI plan. A legacy launch also grants workspace trust."""
     import agents_kilix
     import commands_contract
-    checked = agents_kilix.perform(actions, cwd=cwd, dry_run=True)
+    checked = agents_kilix.perform(actions, cwd=cwd, dry_run=True, review=targets)
     plan = [dict(entry) for entry in checked]
     for item in plan:
         item["summary"] = agents_kilix.summary(item)
@@ -710,7 +710,7 @@ def _review_agents(record, actions, options, cwd, confirm, exact):
                    and "--expect-broker" in argv))
     automatic = ask_policy.mark(record, effect, exact=exact, unique=unique, count=len(actions))
     review = options.review
-    if review and not review.matches(options.dry_run, 0, (plan, exact)):
+    if review and not review.matches(options.dry_run, 0, (plan, exact, targets)):
         record.update(status=1, items=[], note="The session plan changed. Review it again.")
         return False
     if options.dry_run:
@@ -722,8 +722,9 @@ def _review_agents(record, actions, options, cwd, confirm, exact):
             record["status"] = 1
             return False
         # A terminal prompt can stay open while a session or directory changes.
-        current = agents_kilix.perform(actions, cwd=cwd, dry_run=True)
-        if current != checked:
+        current_targets = ask_policy.Review()
+        current = agents_kilix.perform(actions, cwd=cwd, dry_run=True, review=current_targets)
+        if current != checked or current_targets != targets:
             record.update(status=1, items=[], note="The session plan changed. Review it again.")
             return False
     record["items"] = []
@@ -756,9 +757,10 @@ def _perform_agents(request, results, options, cwd, *, confirm, exact):
                            for r in refused]
         return record
     human = options.human and not options.agent
-    if human and not _review_agents(record, results, options, cwd, confirm, exact):
+    targets = ask_policy.Review() if human else None
+    if human and not _review_agents(record, results, options, cwd, confirm, exact, targets):
         return record
-    for entry in agents_kilix.perform(results, cwd=cwd, dry_run=options.dry_run):
+    for entry in agents_kilix.perform(results, cwd=cwd, dry_run=options.dry_run, review=targets):
         entry["summary"] = agents_kilix.summary(entry)
         if human and entry["outcome"] == "done" and entry.get("pane"):
             entry["summary"] += f" (pane {entry['pane']})"

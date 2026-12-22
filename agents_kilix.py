@@ -616,12 +616,13 @@ def launch_argv(action: agents.Action, directory: Path, pane: int, broker: str) 
     return argv
 
 
-def _launch_subagent(entry: dict, *, cwd: str | None, dry_run: bool) -> None:
+def _launch_subagent(entry: dict, *, cwd: str | None, dry_run: bool, check) -> None:
     """Launch a single fresh session. Never paste a brief into an existing pane."""
     args = entry["args"]
     directory = resolve_dir(args["dir"], cwd=cwd)
     provider = args["agent"]
     session = args.get("session")
+    check(("subagent", provider, session, str(directory)))
     if not session:
         suffix = "<auto>" if dry_run else uuid.uuid4().hex[:12]
         session = f"{provider}-{suffix}"
@@ -704,8 +705,9 @@ def summary(entry: dict) -> str:
             f"\"{args.get('text')}\"")
 
 
-def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> list[dict]:
-    """Run admitted actions in order; stop at the first that fails."""
+def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False,
+            review=None) -> list[dict]:
+    """Run admitted actions in order. Bind a human CLI review at resolution."""
     results = []
     launched: dict[str, dict] = {}
     last = None
@@ -731,12 +733,16 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
             _run(["panes", "wait", str(pane_id), "--for", "working", "--json",
                   "--timeout", "30"], timeout=60)
 
+    def check(identity):
+        if review is not None and not review.matches(dry_run, len(results) - 1, identity):
+            raise AgentsError("the reviewed session or launch target changed. Review the request again")
+
     for action in actions:
         entry = {"kind": action.kind, "args": dict(action.args)}
         results.append(entry)
         try:
             if action.kind == "subagent":
-                _launch_subagent(entry, cwd=cwd, dry_run=dry_run)
+                _launch_subagent(entry, cwd=cwd, dry_run=dry_run, check=check)
                 continue
             if action.kind == "agent":
                 prompt = action.args.get("prompt")
@@ -746,6 +752,7 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
                 directory = resolve_dir(action.args["dir"], cwd=cwd)
                 pane, broker, _caller_cwd = get_caller()
                 argv = launch_argv(action, directory, pane, broker)
+                check(tuple(argv))
                 if dry_run:
                     entry.update(outcome="would", argv=argv)
                     last = {"pane_id": f"<new pane {len(launched) + 1}>",
@@ -785,6 +792,13 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
                                            caller_pane=caller_pane)
                 pane_id = target_info["pane_id"]
                 target_agent = agent
+            if review is not None:
+                if target == "it":
+                    check((action.kind, target))  # follows the launch in this batch
+                else:
+                    coding = target_info["coding_session"]
+                    check((action.kind, get_caller()[:2], pane_id, _broker_id(target_info),
+                           target_agent, coding.get("session_id"), coding.get("cwd") or target_info.get("cwd")))
             if action.kind == "wait":
                 if not dry_run and target_info.get("activity") == "agent":
                     raise AgentsError(_unreadable(target_agent))

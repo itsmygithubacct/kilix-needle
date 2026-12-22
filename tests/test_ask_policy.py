@@ -339,6 +339,35 @@ class HumanLegacySessions(unittest.TestCase):
         self.assertEqual(record['status'], 1)
         self.launch.assert_not_called()
 
+    def test_last_lookup_cannot_switch_an_approved_launch_to_another_caller(self):
+        self.caller.side_effect = [(8, 'original', None)] * 2 + [(9, 'changed', None)]
+        record, question = self.exercise('start codex in /project', answer=True)
+        question.assert_called_once()
+        self.assertEqual(record['status'], 1, record)
+        self.launch.assert_not_called()
+
+    def test_last_lookup_cannot_switch_an_approved_subagent_directory(self):
+        from pathlib import Path
+        text = 'create a Codex sub-agent called Doc_2 in /work/src: Review tests'
+        with patch('agents_kilix.resolve_dir', side_effect=[Path('/a'), Path('/a'), Path('/b')]):
+            record, question = self.exercise(text, answer=True)
+        question.assert_called_once()
+        self.assertEqual(record['status'], 1, record)
+        self.tmux.assert_not_called()
+
+    def test_direct_delivery_and_wait_stay_on_the_reviewed_session(self):
+        for text in ('tell codex here: report tests', 'wait for codex here to finish',
+                     'tell codex in pane 42 (ci-watch): report tests'):
+            changed = dict(self.pane, coding_session=dict(self.pane['coding_session'], session_id='two'))
+            snapshots = [{'panes': [p]} for p in (self.pane, changed, changed)]
+            with self.subTest(text=text), patch('agents_kilix.find_session', side_effect=[self.pane, changed]), \
+                    patch('agents_kilix._listing', side_effect=snapshots if 'pane' in text else snapshots[1:]):
+                record, question = self.exercise(text, answer=True)
+                self.assertEqual(record['status'], 1, record)
+                self.assertIn('changed', record['items'][0]['reason'])
+                question.assert_not_called()
+                self.send.assert_not_called()
+
     def test_one_verified_message_or_wait(self):
         for text in ('tell codex in /project: run the tests', 'wait for codex in /project to finish'):
             record, confirm = self.exercise(text)
