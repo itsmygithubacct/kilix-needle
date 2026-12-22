@@ -1,7 +1,42 @@
 """Human Ask consent and preview intent, independent of routing and models."""
 from __future__ import annotations
 
+import os
 import re
+
+
+# Effect of a *resolved* operation. The same policy applies no matter how
+# it was phrased. An unknown effect always needs a person.
+READ, RUN, CONFIRM = "read", "run", "confirm"
+EFFECTS = {
+    "list_panes": READ, "list_tabs": READ, "file_query": READ,
+    "system_query": READ, "control_status": READ, "wait": READ,
+    "open_pane": RUN, "open_tab": RUN, "launch": RUN, "open_file": RUN,
+    "settings": RUN,  # open the settings screen
+    "go_to_pane": RUN, "go_to_tab": RUN, "arrange_panes": RUN,
+    "resize_pane": RUN, "rename_pane": RUN, "rename_tab": RUN,
+    "agent": RUN, "tell": RUN,
+    "close_pane": CONFIRM, "close_tab": CONFIRM, "kill": CONFIRM,
+    "delete": CONFIRM, "remove": CONFIRM, "overwrite": CONFIRM,
+    "install": CONFIRM, "service": CONFIRM, "power": CONFIRM,
+    "run_in_pane": CONFIRM, "program": CONFIRM, "control_change": CONFIRM,
+    "show": CONFIRM, "pane_stat": CONFIRM, "game": CONFIRM,
+    "subagent": CONFIRM, "resume": CONFIRM,
+}
+
+
+def automatic(effect: str, *, exact: bool, unique: bool, count: int = 1) -> bool:
+    """A single exact, unambiguous effect. A list is one read."""
+    mode = os.environ.get("KILIX_ASK_CONFIRM", "auto").strip().casefold()
+    return (mode == "auto" and exact and unique and count == 1
+            and EFFECTS.get(effect, CONFIRM) in (READ, RUN))
+
+
+def mark(record: dict, effect: str, *, exact: bool, unique: bool, count: int = 1) -> bool:
+    """Share the decision with the interactive preview. Fail closed on any doubt."""
+    run = automatic(effect, exact=exact, unique=unique, count=count)
+    record["needs_confirmation"] = not run
+    return run
 
 
 _PREFIX = re.compile(

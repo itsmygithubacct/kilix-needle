@@ -1,6 +1,7 @@
 """Shared Ask planning and execution for the bounded command contract."""
 import uuid
 
+import ask_policy
 import commands_contract
 import commands_policy
 import compact_runner
@@ -29,6 +30,67 @@ class Catalog(NoProposal):
                 and apps.explicit(request, actions[0])):
             return {'type': 'call', 'function_calls': calls}
         return super().complete(request)
+
+
+def _automatic(plan, decision, metadata):
+    """Only a complete, bound host plan can remove a human prompt."""
+    items = plan.get('items') or []
+    actions = decision.admission.actions
+    if (plan.get('status') != 0 or not plan.get('plan_id') or len(items) != 1
+            or len(actions) != 1 or items[0].get('outcome') != 'would'):
+        metadata['needs_confirmation'] = True
+        return False
+    step = items[0].get('step') or {}
+    params = step.get('params') or {}
+    args = actions[0].args
+    kind = actions[0].kind
+    if kind == 'launch':
+        bound = (step.get('kind') == 'app' and step.get('operation') == 'pane.open'
+                 and params.get('title') == args.get('app')
+                 and 'KILIX_APP_AUTO_INSTALL=0' in (params.get('argv') or []))
+        if 'file_path' in args:
+            kind = 'open_file'
+    elif kind == 'agent':
+        bound = (step.get('kind') == kind and step.get('operation') == 'agent.launch'
+                 and params.get('agent') == args.get('agent') and bool(params.get('cwd'))
+                 and params.get('trust_folder') is False)
+    elif kind in ('tell', 'wait'):
+        target = step.get('target') or {}
+        bound = (step.get('kind') == kind and type(target.get('pane_id')) is int
+                 and target['pane_id'] > 0 and bool(target.get('broker'))
+                 and bool(step.get('agent')) and bool(args.get('pane') or args.get('session')))
+    else:
+        bound = False
+    return ask_policy.mark(metadata, kind, exact=decision.source == 'grammar', unique=bound)
+
+
+def _describe_result(item, step):
+    """Attach what was attempted without changing the durable receipt."""
+    result = dict(item)
+    kind = step.get('kind')
+    args = step.get('args') or {}
+    if kind in ('wait', 'tell') and step.get('target'):
+        what = 'message to' if kind == 'tell' else 'wait for'
+        result['summary'] = f"{what} {step['agent']} in pane {step['target']['pane_id']}"
+    elif kind in ('agent', 'app'):
+        created = ((item.get('receipt') or {}).get('evidence') or {}).get('pane') or {}
+        ident = created.get('pane_id') if isinstance(created, dict) else None
+        if kind == 'agent':
+            detail = f"{step.get('agent')} in {step.get('cwd')!r}"
+            if args.get('model'):
+                detail += f" using {args['model']}"
+            if args.get('prompt'):
+                detail += " with an initial task"
+        else:
+            detail = str(args.get('app'))
+            if args.get('file_path'):
+                detail += f" with {args['file_path']!r}"
+        if type(ident) is int and ident > 0:
+            detail += f" in pane {ident}"
+            unit = 'tab containing pane' if args.get('place', 'tab') == 'tab' else 'pane'
+            result['undo'] = f"Close the new {unit} {ident} when it is safe."
+        result['summary'] = detail
+    return result
 
 
 class Session:
@@ -66,7 +128,7 @@ class Session:
                 grammar_first=not self.model_only, cwd=self.cwd)
         return self.decisions[request]
 
-    def run(self, request, *, dry_run, assume_yes=False, confirm=lambda _q: False):
+    def run(self, request, *, dry_run, assume_yes=False, confirm=lambda _q: False, human=False):
         decision = self.decide(request)
         operation_id = self.operations.setdefault(
             request, self.operation_id or 'ask-' + uuid.uuid4().hex)
@@ -80,22 +142,26 @@ class Session:
         plan = None if dry_run else self.previews.pop(request, None)
         if plan is None:
             plan = compact_runner.run(request, decision.calls, dry_run=True, **kwargs)
+        automatic = human and _automatic(plan, decision, metadata)
         if dry_run:
             self.previews[request] = plan
         if dry_run or plan['status']:
             return {**plan, **metadata}
-        if not assume_yes and not confirm('Run the planned command actions?'):
+        if not assume_yes and not automatic and not confirm(render(plan) + '\nRun this plan? [y/N] '):
             return {**plan, **metadata, 'status': 1, 'note': 'not run',
                     'items': [{**item, 'outcome': 'declined'} for item in plan['items']]}
-        return {**compact_runner.run(request, decision.calls, expected_plan=plan['plan_id'], **kwargs),
-                **metadata}
+        done = compact_runner.run(request, decision.calls, expected_plan=plan['plan_id'], **kwargs)
+        if human and len(done['items']) <= len(plan['items']):
+            done = {**done, 'items': [_describe_result(item, preview.get('step') or {})
+                                     for item, preview in zip(done['items'], plan['items'])]}
+        return {**done, **metadata}
 
 
 def render(record):
     lines = []
     for item in record.get('items', []):
         step = item.get('step', {})
-        detail = step.get('kind', '')
+        detail = item.get('summary') or step.get('kind', '')
         if step.get('args'):
             detail += ' ' + repr(step['args'])
         if step.get('target'):
@@ -108,6 +174,8 @@ def render(record):
             reason = ''.join(ch if ch.isprintable() else ' ' for ch in str(item['reason']))
             detail += ('. ' if detail else '') + reason[:240]
         lines.append((item.get('outcome', '') + ': ' + detail).rstrip(': '))
+        if item.get('undo'):
+            lines.append(item['undo'])
     if record.get('note'):
         lines.append(record['note'])
     if record.get('operation_id'):

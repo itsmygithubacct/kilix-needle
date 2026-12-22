@@ -105,7 +105,7 @@ class Jobs:
                 return {'request': request, 'status': 1, 'items': [],
                         'note': 'the complete command does not belong to the selected job'}
             return self.commands.run(request, dry_run=dry_run, assume_yes=assume_yes,
-                                     confirm=self.confirm)
+                                     confirm=self.confirm, human=not self.agent)
         # The agents job's consent is the request itself; no yes widens it.
         options = needle_cli.Options(dry_run=dry_run,
                                      assume_yes=assume_yes and not dry_run and job != "agents",
@@ -139,7 +139,7 @@ class Jobs:
             if (self.commands is not None and not admits(job, record)
                     and not (job == "apps" and record.get("items"))):
                 return self.commands.run(request, dry_run=dry_run, assume_yes=assume_yes,
-                                         confirm=self.confirm)
+                                         confirm=self.confirm, human=not self.agent)
             return record
         if job == "panes":
             return needle_cli.run_request(self.engine("panes"), request, options, self.confirm)
@@ -311,7 +311,7 @@ def _ask(request: str, jobs: Jobs, *, act: bool, assume_yes: bool = False,
             route is None and job is None and commands.recognizes(request)
             or route is not None and route.stage == 0 and route.job == 'commands'):
         record = commands.run(request, dry_run=not act, assume_yes=assume_yes,
-                              confirm=jobs.confirm)
+                              confirm=jobs.confirm, human=not jobs.agent)
         record['route'] = router.Route(0, 'commands').record()
         with history.routed(record['route']):
             _record_unsure(request, record, act)
@@ -536,25 +536,33 @@ def _yes(question: str) -> bool:
 
 
 def interactive(request: str, jobs: Jobs) -> int:
-    """Route, plan, show; act only on an explicit yes, for every act."""
+    """Show a question only when the resolved human plan requires consent."""
     plan = ask(request, jobs, act=False)
-    print(render(plan))
     if plan.get("preview"):
+        print(render(plan))
         return int(bool(plan.get("status")))
     route = plan["route"]
     runnable = set(router.RUNS) | ({'commands'} if getattr(jobs, 'commands', None) else set())
     # "forced" here is a request that names its job; --job cannot reach it.
     if route.get("stage") not in (0, 1, "forced") or route.get("job") not in runnable \
-            or not admits(route["job"], plan):
+            or plan.get("status") != 0 or not admits(route["job"], plan):
+        print(render(plan))
         return NO_JOB if no_job(route) else 1
     items = [item for item in plan.get("items") or [] if isinstance(item, dict)]
     if plan.get("status") == 0 and items and all(
             item.get("outcome") == "done" and item.get("kind") in READS for item in items):
+        print(render(plan))
         return 0  # the plan already read the panes or tabs; nothing is left to confirm
-    if not _yes("Do it? [y/N] "):
-        print("not run")
-        return 1
-    done = ask(request, jobs, act=True, assume_yes=True,
+    confirmed = False
+    if plan.get("needs_confirmation") is not False:
+        print(render(plan))
+        confirmed = _yes("Do it? [y/N] ")
+        if not confirmed:
+            print("not run")
+            return 1
+    # Never turn an automatic decision into an advance yes. The execution
+    # path checks the effect and target again.
+    done = ask(request, jobs, act=True, assume_yes=confirmed,
                route=router.Route(route["stage"], route["job"], route.get("p"), route.get("margin"),
                                   [tuple(a) for a in route.get("alternatives") or []],
                                   list(route.get("claims") or [])))

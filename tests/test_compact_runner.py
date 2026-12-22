@@ -220,6 +220,67 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.run_request('wait for claude here to finish')['status'],0)
         self.assertEqual(self.mutations(),[])
 
+    def ask_jobs(self, confirm=None):
+        session = commands_ask.Session(host=self.host, journal=self.journal, cwd=str(self.root))
+        return ask.Jobs(None, None, confirm=confirm or self.fail, agent=False, commands=session)
+
+    def test_unique_session_is_messaged_once_without_a_question(self):
+        self.provider = 'codex'
+        jobs = self.ask_jobs()
+        out = io.StringIO()
+        with patch.object(ask, '_yes', side_effect=AssertionError('asked')), redirect_stdout(out):
+            self.assertEqual(ask.interactive('tell codex in pane 90: Check  notes', jobs), 0)
+        self.assertIn('submitted: message to codex in pane 90', out.getvalue())
+        self.assertNotIn('would', out.getvalue())
+        [sent] = self.mutations()
+        self.assertEqual(sent[sent.index('--text') + 1], 'Check  notes')
+        self.assertEqual(sent[sent.index('--expect-broker') + 1], self.broker)
+
+    def test_auto_consent_does_not_carry_over_to_a_new_broker(self):
+        self.provider = 'codex'
+        jobs = self.ask_jobs()
+        text = 'tell codex here: Verify the docs'
+        plan = ask.ask(text, jobs, act=False)
+        self.assertFalse(plan['needs_confirmation'])
+        self.broker = 'f' * 16
+        result = ask.ask(text, jobs, act=True)
+        self.assertEqual(result['status'], 1)
+        self.assertIn('changed', result['note'])
+        self.assertEqual(self.mutations(), [])
+
+    def test_verified_start_has_a_receipt_and_reversal_advice(self):
+        self.provider = 'codex'
+        result = ask.ask('start codex here in a new pane below', self.ask_jobs(), act=True)
+        self.assertEqual(result['status'], 0)
+        self.assertFalse(result['needs_confirmation'])
+        self.assertIn('pane 90', ask.render(result))
+        self.assertIn('Close the new pane 90', ask.render(result))
+        self.assertEqual(len(self.mutations()), 1)
+
+    def test_preflighted_viewer_runs_without_a_prompt_but_never_claims_early_success(self):
+        path = self.root / 'Atlas.pdf'
+        path.write_bytes(b'%PDF-1.4\n')
+        result = ask.ask('open Atlas.pdf in kilix-pdf', self.ask_jobs(), act=True)
+        self.assertFalse(result['needs_confirmation'])
+        self.assertEqual(result['items'][0]['outcome'], 'pending')
+        self.assertIn('Atlas.pdf', ask.render(result))
+        self.assertIn('Close the new tab containing pane 90', ask.render(result))
+        self.assertEqual(len(self.mutations()), 1)
+
+    def test_wait_and_multiple_actions_use_different_consent(self):
+        self.provider = 'codex'
+        questions = []
+        jobs = self.ask_jobs(questions.append)
+        self.assertEqual(ask.ask('wait for pane 90', jobs, act=True)['status'], 0)
+        self.assertEqual(questions, [])
+        result = ask.ask('open calculator then open notepad', jobs, act=True)
+        self.assertEqual(result['status'], 1)
+        self.assertEqual(len(questions), 1)
+        self.assertIn('kilix-calculator', questions[0])
+        self.assertIn('kilix-notepad', questions[0])
+        self.assertEqual(self.mutations(), [])
+
+    @unittest.mock.patch.dict('os.environ', {'KILIX_ASK_CONFIRM': 'always'})
     def test_replacement_session_needs_its_own_confirmation(self):
         self.provider = 'codex'
         session = commands_ask.Session(host=self.host, journal=self.journal, cwd=str(self.root))

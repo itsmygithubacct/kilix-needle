@@ -2,6 +2,16 @@
 
 Reference for [kilix-needle](../README.md).
 
+## When Ask runs a command
+
+For a person, one exact command to open an installed app or PDF, start a
+coding session, wait, or message one verified session runs after preflight.
+Ask checks the caller, plan and resolved target again at execution. It asks
+before a batch, a model proposal or an unverified effect. An unresolved
+target stops the operation. `KILIX_ASK_CONFIRM=always` restores a question
+for each command plan. Use `--plan` to inspect it without acting. The MCP plan
+and act tools keep their separate authorization rules.
+
 ## Check a pending agent launch
 
 When a new agent is still starting, Ask checks the same pane for up to
@@ -21,7 +31,7 @@ kilix ask --model grammar -- 'start claude here'
 kilix ask --model grammar --operation-id ask-123 -- 'start claude here'
 ```
 
-The second confirmation checks the recorded pane without starting another
+The second request checks the recorded pane without starting another
 copy. The original 30-second readiness window applies across checks. You
 can still check a timed-out launch after completing sign-in. When a step
 succeeds, Ask can proceed to later actions in that confirmed plan.
