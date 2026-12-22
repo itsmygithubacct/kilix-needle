@@ -55,6 +55,23 @@ class DispatchTests(unittest.TestCase):
         result = mcp_server.Server(mock.Mock()).call_tool("kilix_logs_read", {"session": "x"})
         self.assertTrue(result["isError"])
 
+    def test_bad_arguments_explain_the_next_call_without_opening_a_source(self):
+        server = mcp_server.Server(mock.Mock(side_effect=AssertionError("action runtime")))
+        for arguments, hints in (
+                ({"session": "7", "limit": 101}, ("limit=100", "since_cursor=next_cursor")),
+                ({"session": "7", "operation": "brief", "limit": 200}, ("limit=100", "operation=events")),
+                ({"session": "7", "operation": "search", "query": "build", "limit": 200},
+                 ("limit=100", "search query")),
+                ({"operation": "source"}, ("first call events", "event_id")),
+                ({"operation": "source", "session": "7", "event_id": ""}, ("first call events", "event_id"))):
+            with self.subTest(arguments=arguments), self.assertRaises(ValueError) as exc:
+                server.call_tool("kilix_logs_read", arguments)
+            for hint in hints:
+                self.assertIn(hint, str(exc.exception).lower())
+        self.api.read.assert_not_called()
+        server.call_tool("kilix_logs_read", {"session": "7", "limit": 100})
+        self.api.read.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -144,6 +144,10 @@ class Jobs:
             # another proposal for the compact command tools.
             if (self.commands is not None and self.commands.backend != 'grammar' and not admits(job, record)
                     and not record.get("items")):
+                # Without a complete reading no command model can admit
+                # an agent action. Preserve the job's specific refusal.
+                if job == "agents" and not self.commands.model_only:
+                    return record
                 return self.commands.run(request, dry_run=dry_run, assume_yes=assume_yes,
                                          confirm=self.confirm, human=not self.agent)
             return record

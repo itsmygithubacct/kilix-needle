@@ -214,6 +214,27 @@ class Index:
         row = self.db.execute("SELECT s.source_id,s.path,s.provider,s.session_id,g.generation,g.digest,g.size,g.config,g.coverage,g.checkpoint FROM sources s JOIN generations g ON s.source_id=g.source_id WHERE s.source_id=?", (source_id,)).fetchone()
         return dict(row) | {"coverage": json.loads(row["coverage"])} if row else None
 
+    @consistent_read
+    def cached_replay(self, source: dict, config: str) -> dict | None:
+        """Coverage only for a complete replay of these same verified bytes."""
+        snap = self.snapshot(source["source_id"])
+        if not snap or snap["config"] != config or any(
+                snap[key] != source[key] for key in ("provider", "path", "session_id", "generation", "digest", "size")):
+            return None
+        coverage = snap["coverage"]
+        if (not coverage.get("complete") or coverage.get("gaps")
+                or coverage.get("processed_bytes") != source["size"] or coverage.get("snapshot_bytes") != source["size"]):
+            return None
+        # Every nonblank replay line has one transcript event and one citation.
+        # Rebuild a damaged index instead of silently returning fewer events.
+        key = source["source_id"], source["generation"], config
+        for table in ("records", "events", "evidence"):
+            count = self.db.execute(f"SELECT count(*) FROM {table} WHERE source_id=? AND generation=? AND config=?",
+                                    key).fetchone()[0]
+            if count != snap["checkpoint"] + 1:
+                return None
+        return coverage
+
     def _read_record(self, row, snap: dict) -> dict:
         """Cross-check serialized evidence against its database identity."""
         try:

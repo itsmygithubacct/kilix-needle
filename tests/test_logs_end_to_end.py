@@ -90,6 +90,79 @@ class LogsEndToEndTests(unittest.TestCase):
             self.assertTrue(any(gap["code"] == "partial_eof" for gap in body["coverage"]["gaps"]))
         factory.assert_not_called()
 
+    def test_reader_errors_name_the_next_step_and_actual_provider(self):
+        for args, detail in (({"operation": "events", "limit": 110}, "since_cursor=next_cursor"),
+                             ({"operation": "source", "session": "1"}, "event_id")):
+            result = cli.read(args)
+            self.assertEqual(result["exit_status"], 2)
+            self.assertIn(detail, result["errors"][0]["message"])
+        server = mcp_server.Server(mock.Mock(side_effect=AssertionError("action runtime")))
+        with mock.patch("needle_logs.resolve.resolve_source", return_value={"provider": "raw"}):
+            reply = server.call_tool("kilix_logs_read", {"session": "7", "provider": "codex"})
+        self.assertTrue(reply["isError"])
+        error, = reply["structuredContent"]["errors"]
+        self.assertEqual(error["code"], "source_mismatch")
+        for word in ("raw", "codex", "Omit provider"):
+            self.assertIn(word, error["message"])
+
+    def test_mcp_reports_skipped_routing_rows_without_losing_good_events(self):
+        route = b'{"type":"api-request-route","sessionId":"session-one","route":"internal-value"}\n'
+        self.path.write_bytes(route * 400 + self.original + route)
+        server = mcp_server.Server(mock.Mock(side_effect=AssertionError("action runtime")))
+        args = {"file": str(self.path), "provider": "claude"}
+        reply = server.call_tool("kilix_logs_read", args)
+        events = reply["structuredContent"]["events"]
+        self.assertEqual([event["kind"] for event in events], ["request", "test_result", "answer"])
+        for result in (reply, server.call_tool("kilix_logs_read", args | {"operation": "brief"}),
+                       server.call_tool("kilix_logs_read", args | {"operation": "search", "query": "parser"}),
+                       server.call_tool("kilix_logs_read", {"operation": "source", "event_id": events[0]["event_id"]})):
+            self.assertFalse(result["isError"], result)
+            body = result["structuredContent"]
+            self.assertEqual((body["status"], body["exit_status"], body["errors"]), ("ok", 0, []))
+            self.assertTrue(body["coverage"]["complete"])
+            self.assertEqual(body["coverage"]["skipped_records"], {"api-request-route": 401})
+            self.assertIn("api-request-route", body["coverage"]["excluded"])
+            self.assertNotIn("internal-value", json.dumps(result))
+
+    def test_skips_survive_cached_reads_appends_and_rebuilds(self):
+        route = b'{"type":"api-request-route"}\n'
+
+        def check(n):
+            result = self.read(indexed=True)
+            self.assertEqual(result["status"], "ok", result)
+            self.assertEqual(result["coverage"]["skipped_records"], {"api-request-route": n})
+            self.assertEqual(len(result["events"]), 3)
+
+        self.path.write_bytes(self.original + route)
+        check(1)
+        check(1)
+        with self.path.open("ab") as stream:
+            stream.write(route * 2)
+        check(3)
+        self.path.write_bytes(self.original + route)
+        check(1)
+
+    def test_a_routing_row_cannot_hide_a_real_gap(self):
+        route = b'{"type":"api-request-route"}\n'
+        for bad, code in ((b'{"type":"api-request-route","message":{}}\n', "unsupported_record"),
+                          (b'{"type":"api-request-routes"}\n', "unsupported_record"),
+                          (b'{"type":"api-request-route","sessionId":"two"}\n', "session_conflict"),
+                          (b'{bad}\n', "invalid_json"), (route[:-1], "partial_eof")):
+            with self.subTest(bad=bad):
+                self.path.write_bytes(self.original + route + bad)
+                for indexed in (False, True):
+                    cache = self.cache.with_name(f"test-{indexed}.sqlite3")
+                    result = self.read(indexed=indexed, cache_path=str(cache))
+                    self.assertEqual(result["errors"][0]["code"], code)
+                    if indexed and code == "session_conflict":
+                        # The full index validates all header identities before emitting records.
+                        self.assertEqual(result["status"], "error")
+                        self.assertFalse(result["events"])
+                        continue
+                    self.assertEqual(result["status"], "partial", result)
+                    self.assertEqual(result["coverage"]["skipped_records"], {"api-request-route": 1})
+                    self.assertEqual(len(result["events"]), 3)
+
     def test_old_cursor_is_invalidated_on_new_snapshot(self):
         first = self.read(limit=1)
         self.assertTrue(first["has_more"])

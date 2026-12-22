@@ -64,7 +64,12 @@ _WORKING_STEER_AGENTS = frozenset(("claude", "grok"))
 
 
 class AgentsError(RuntimeError):
-    pass
+    def __init__(self, message: str):
+        if "cannot verify caller broker ownership" in message:
+            message += (". Run the caller directly in a Kilix pane outside tmux, "
+                        "then check 'kilix agent-control list' there. The target's "
+                        "pane number or broker cannot establish caller ownership.")
+        super().__init__(message)
 
 
 def _run(argv: list[str], timeout: float = 30) -> str:
@@ -190,7 +195,7 @@ def _listing(argv: list[str]) -> dict:
         listing = json.loads(_run(argv))
     except (TypeError, ValueError, json.JSONDecodeError) as error:
         raise AgentsError(f"kilix {argv[0]} returned invalid JSON: {error}") from error
-    if not isinstance(listing, dict):
+    if not isinstance(listing, dict) or not isinstance(listing.get("panes", []), list):
         raise AgentsError(f"kilix {argv[0]} returned an invalid listing")
     return listing
 
@@ -199,11 +204,14 @@ def caller_info() -> tuple[int, str, str | None]:
     """This process's own pane, broker identity and pane cwd."""
     listing = _listing(["agent-control", "list"])
     pane = listing.get("caller_pane")
-    for item in listing.get("panes", []):
-        if isinstance(item, dict) and item.get("pane_id") == pane and item.get("broker"):
-            cwd = item.get("cwd") if isinstance(item.get("cwd"), str) else None
-            return pane, str(item["broker"]), cwd
-    raise AgentsError("the caller's own pane is unknown; run from a Kilix pane")
+    matches = [item for item in listing.get("panes", [])
+               if isinstance(item, dict) and item.get("pane_id") == pane]
+    # JSON true and 1.0 compare equal to 1 in Python. Neither names a pane.
+    if type(pane) is not int or pane < 1 or len(matches) != 1 or type(matches[0]["pane_id"]) is not int:
+        raise AgentsError("the caller's own pane is unknown; run from a Kilix pane")
+    item, = matches
+    cwd = item.get("cwd") if isinstance(item.get("cwd"), str) else None
+    return pane, _broker_id(item), cwd
 
 
 def caller() -> tuple[int, str]:
@@ -462,19 +470,30 @@ def find_session(agent: str, directory: Path, *, caller_pane: int | None = None)
         if not isinstance(pane, dict) or pane.get("pane_id") == caller_pane:
             continue
         coding = pane.get("coding_session")
-        if not isinstance(coding, dict):
+        if not isinstance(coding, dict) or coding.get("state", "live") != "live":
             continue
         provider = PROVIDER_AGENT.get(str(coding.get("provider") or ""))
         cwd = coding.get("cwd") or pane.get("cwd") or ""
-        if provider == agent and cwd and Path(cwd).resolve() == directory:
+        if (provider == agent and isinstance(cwd, str) and Path(cwd).is_absolute()
+                and Path(cwd).resolve() == directory):
             matches.append(pane)
+    lookup = "Check the provider, directory and pane number with 'kilix panes list --json'."
     if not matches:
         hosted = _tmux_panes(snapshot.get("panes", []), caller_pane, directory)
         if hosted:
-            raise AgentsError(_tmux_hint(agent, directory, hosted))
-    if len(matches) != 1:
-        raise AgentsError(f"{'no' if not matches else len(matches)} live {agent} sessions in "
-                          f"{directory}")
+            raise AgentsError(_tmux_hint(agent, directory, hosted) + " " + lookup)
+        raise AgentsError(f"no live {agent} sessions in {directory} apart from the caller. {lookup}")
+    numbers = [item.get("pane_id") for item in matches]
+    if (any(type(n) is not int or not 1 <= n <= 999999999 for n in numbers)
+            or len(set(numbers)) != len(numbers)):
+        raise AgentsError(f"Kilix listed missing or duplicate pane numbers. {lookup}")
+    if len(matches) > 1:
+        from commands_contract import PANE_AGENTS
+        target = f"{agent} in " if agent in PANE_AGENTS else ""
+        choices = ", ".join(f"pane {n}" for n in sorted(numbers))
+        raise AgentsError(f"{len(matches)} live {agent} sessions in {directory} ({choices}). "
+                          f"Choose one by number, for example 'tell {target}pane {min(numbers)}: "
+                          "report progress'.")
     return matches[0]
 
 
@@ -486,7 +505,7 @@ def _foreground(pane: dict) -> str:
     return ", ".join(dict.fromkeys(names)) or str(process.get("name") or "nothing Kilix can name")
 
 
-def find_pane(pane: str, *, agent: str | None = None, broker: str | None = None,
+def find_pane(pane: str, *, agent: str | None = None, broker: str | None = None, label: str | None = None,
               caller_pane: int | None = None, snapshot: list | None = None) -> dict:
     """The coding-agent pane a request names by number, verified; never a guess.
 
@@ -494,7 +513,8 @@ def find_pane(pane: str, *, agent: str | None = None, broker: str | None = None,
     broker, the pane must have exactly that broker; it must hold a live
     coding-agent session that Kilix reads (`coding_session` with a provider
     the agents job messages), of the agent the request names when it names
-    one, reporting an absolute working directory and a readable state. A
+    one, with the exact requested label if given, reporting an absolute
+    working directory and a readable state. A
     shell, an editor, a tmux client or anything else is refused here, before
     anything is typed. The caller still checks the state it may send in and
     binds the broker it observed, as for a session found by directory.
@@ -510,10 +530,12 @@ def find_pane(pane: str, *, agent: str | None = None, broker: str | None = None,
         snapshot = _listing(["panes", "list", "--json"]).get("panes", [])
     found = [item for item in snapshot if isinstance(item, dict) and item.get("pane_id") == number]
     if not found:
-        raise AgentsError(f"pane {number} is gone: Kilix lists no such pane, so nothing is sent")
+        raise AgentsError(f"pane {number} is gone. Check 'kilix panes list --json' for the current target")
     if len(found) != 1:
         raise AgentsError(f"Kilix lists pane {number} more than once; nothing is sent")
     item = found[0]
+    if type(item["pane_id"]) is not int:
+        raise AgentsError(f"Kilix returned an invalid identity for pane {number}")
     observed = _broker_id(item)
     if broker is not None and observed != broker:
         raise AgentsError(f"pane {number} has broker {observed}, not {broker}: it was replaced or the "
@@ -531,6 +553,17 @@ def find_pane(pane: str, *, agent: str | None = None, broker: str | None = None,
                           f"({coding.get('provider')!r}); nothing is sent")
     if agent is not None and provider != agent:
         raise AgentsError(f"pane {number} holds a {provider} session, not {agent}; nothing is sent")
+    if label is not None:
+        # A pane title may be stale. It cannot override a session title.
+        title = coding.get("title")
+        if title is None or title == "":
+            title = item.get("title")
+        lookup = "Check the current session with 'kilix panes list --json'."
+        if not isinstance(title, str) or not title.strip():
+            raise AgentsError(f"cannot verify label {label!r} in pane {number} because the live session "
+                              f"has no readable title. {lookup}")
+        if title != label:
+            raise AgentsError(f"label {label!r} does not match the live session title in pane {number}. {lookup}")
     cwd = coding.get("cwd") or item.get("cwd")
     if not isinstance(cwd, str) or not Path(cwd).is_absolute():
         raise AgentsError(f"the session in pane {number} reports no working directory; nothing is sent")
@@ -543,9 +576,20 @@ def _broker_id(pane: dict) -> str:
     broker = pane.get("broker")
     if isinstance(broker, dict):
         broker = broker.get("session_id")
-    if not isinstance(broker, str) or not broker:
+    if not isinstance(broker, str) or not broker or not broker.isprintable() or " " in broker:
         raise AgentsError(f"pane {pane.get('pane_id')} has no broker identity")
     return broker
+
+
+def _check_delivery(agent: str, activity: str) -> None:
+    if activity == "agent":
+        raise AgentsError(_unreadable(agent))
+    if activity not in ("idle", "working"):
+        raise AgentsError("the session is not idle or working; the message is held")
+    # Only readers which distinguish approval/menu waits may steer a working turn.
+    if agent not in _WORKING_STEER_AGENTS and activity != "idle":
+        raise AgentsError(f"a {agent} session takes a message only when idle; "
+                          "ask to wait until it is done first")
 
 
 @dataclass
@@ -653,6 +697,9 @@ def summary(entry: dict) -> str:
         return words
     if entry["kind"] == "wait":
         return f"wait until {args.get('session')} is {args.get('for')}"
+    if "pane" in args:
+        from commands_contract import pane_words
+        return f'tell {pane_words(args)}: "{args["text"]}"'
     return (f"{'when it is idle, ' if args.get('wait') else ''}tell {args.get('session')}: "
             f"\"{args.get('text')}\"")
 
@@ -695,14 +742,14 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
                 prompt = action.args.get("prompt")
                 if prompt is not None and (not isinstance(prompt, str)
                                            or len(prompt.encode("utf-8")) > 1024):
-                    raise AgentsError("a launch prompt is at most 1024 bytes")
+                    raise AgentsError(agents.payload_limit("launch prompt"))
                 directory = resolve_dir(action.args["dir"], cwd=cwd)
                 pane, broker, _caller_cwd = get_caller()
                 argv = launch_argv(action, directory, pane, broker)
                 if dry_run:
                     entry.update(outcome="would", argv=argv)
                     last = {"pane_id": f"<new pane {len(launched) + 1}>",
-                            "agent": action.args["agent"], "broker": "<new pane broker>"}
+                            "agent": action.args["agent"], "broker": "<new-pane-broker>"}
                     launched[f"{action.args['agent']}@{action.args['dir']}"] = last
                     continue
                 result = _listing_result(argv, timeout=60)
@@ -716,8 +763,16 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
                 entry.update(outcome="done", pane=last["pane_id"],
                              folder_trust=result.get("folder_trust"))
                 continue
-            target = action.args["session"]
-            if target == "it":
+            target = None if "pane" in action.args else action.args["session"]
+            if "pane" in action.args:
+                target_info = find_pane(action.args["pane"], agent=action.args.get("agent"),
+                                        broker=action.args.get("broker"), label=action.args.get("label"),
+                                        caller_pane=get_caller()[0])
+                pane_id = target_info["pane_id"]
+                coding = target_info["coding_session"]
+                target_agent = PROVIDER_AGENT[coding["provider"]]
+                _check_delivery(target_agent, target_info.get("activity"))
+            elif target == "it":
                 if last is None:
                     raise AgentsError("'it' names no session launched by this request")
                 target_info = last
@@ -758,6 +813,18 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
             elif dry_run and waited:
                 pane = target_info
                 activity = "idle"
+            elif target != "it":
+                # A second listing must prove this is still the same live
+                # session, including the broker even if it wasn't named.
+                pane = target_info if dry_run else find_pane(
+                    str(pane_id), agent=target_agent, broker=_broker_id(target_info),
+                    label=action.args.get("label"), caller_pane=get_caller()[0])
+                coding = target_info["coding_session"]
+                current = pane["coding_session"]
+                if (current.get("session_id") != coding.get("session_id")
+                        or (current.get("cwd") or pane["cwd"]) != (coding.get("cwd") or target_info["cwd"])):
+                    raise AgentsError("the target session or directory changed; the message is held")
+                activity = pane.get("activity")
             else:
                 snapshot = _listing(["panes", "list", "--json"])
                 pane = next((p for p in snapshot.get("panes", [])
@@ -769,20 +836,9 @@ def perform(actions: list, *, cwd: str | None = None, dry_run: bool = False) -> 
                 if not isinstance(coding, dict):
                     raise AgentsError("the target is not a live coding-agent pane")
                 observed_agent = PROVIDER_AGENT.get(str(coding.get("provider") or ""), "")
-                if not observed_agent and target != "it":
-                    raise AgentsError("the target is not a live coding-agent pane")
                 if observed_agent and observed_agent != target_agent:
                     raise AgentsError("the target coding agent changed; the message is held")
-            if activity == "agent":
-                raise AgentsError(_unreadable(target_agent))
-            if activity not in ("idle", "working"):
-                raise AgentsError("the session is not idle or working; the message is held")
-            if target_agent not in _WORKING_STEER_AGENTS and activity != "idle":
-                # Only readers which can distinguish approval/menu waits may
-                # steer a working turn. OMP and Kimi expose no safe waiting
-                # state, so they take messages only while idle.
-                raise AgentsError(f"a {target_agent} session takes a message only when idle; "
-                                  "ask to wait until it is done first")
+            _check_delivery(target_agent, activity)
             broker = _broker_id(pane)
             argv = ["agent-control", "send", str(pane_id), "--expect-broker", broker,
                     "--text", action.args["text"], "--submit"]

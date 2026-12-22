@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import facts, query
 from .index import Index
-from .hints import journal_hint
+from .hints import SOURCE_HINT, journal_hint, limit_hint, provider_mismatch
 
 SCHEMA = "kilix.logs.read/v1"
 ARGUMENTS = {"operation", "file", "provider", "session", "instance", "cache_path", "event_id", "session_id",
@@ -44,6 +44,8 @@ def read(arguments: dict, *, render: bool = False) -> dict:
     operation = arguments.get("operation", "events")
     if operation not in ("events", "brief", "search", "source", "cache_status", "cache_clear"):
         return _error("invalid_input", "unknown operation", 2)
+    if operation == "source" and not arguments.get("event_id"):
+        return _error("invalid_input", SOURCE_HINT, 2)
     applicable = {"events": {"file", "provider", "session", "cache_path", "mode", "limit", "kind", "since_cursor"},
                   "brief": {"file", "provider", "session", "cache_path", "mode", "limit"},
                   "search": {"file", "provider", "session", "cache_path", "mode", "limit", "query"},
@@ -69,7 +71,7 @@ def read(arguments: dict, *, render: bool = False) -> dict:
         if "indexed" in arguments and type(arguments["indexed"]) is not bool:
             return _error("invalid_input", "indexed must be boolean", 2)
         if "limit" in arguments and (type(arguments["limit"]) is not int or not 1 <= arguments["limit"] <= query.MAX_LIMIT):
-            return _error("invalid_input", "invalid limit", 2)
+            return _error("invalid_input", limit_hint(operation, query.MAX_LIMIT), 2)
         if operation in ("events", "brief", "search"):
             query._validate(arguments.get("limit", 20), arguments.get("kind"), arguments.get("query") if operation == "search" else None)
             if operation == "search" and arguments.get("query") is None:
@@ -96,7 +98,7 @@ def read(arguments: dict, *, render: bool = False) -> dict:
                 else:
                     resolved = resolve_source(session, instance=instance)
                 if provider and provider != resolved["provider"]:
-                    return _error("source_mismatch", "selected recording does not match the requested provider", 1)
+                    return _error("source_mismatch", provider_mismatch(resolved["provider"], provider), 1)
                 path, provider = resolved["path"], resolved["provider"]
                 expected_session = resolved.get("expected_session_id") if resolved.get("source_kind") == "structured" else None
             if not path or not provider:
@@ -117,9 +119,7 @@ def read(arguments: dict, *, render: bool = False) -> dict:
                 count = index.clear(arguments.get("session_id"))
                 return {"schema": SCHEMA, "status": "ok", "exit_status": 0, "cleared": count, "errors": []}
             if operation == "source":
-                event_id = arguments.get("event_id")
-                if not event_id:
-                    return _error("invalid_input", "source requires event_id", 2)
+                event_id = arguments["event_id"]
                 # Room for the fields added below, so a chunk still fits.
                 reserve = len(json.dumps({"schema": SCHEMA, "status": "partial", "exit_status": 1,
                                           "operation": operation, "errors": []}).encode("utf-8"))
@@ -148,19 +148,25 @@ def read(arguments: dict, *, render: bool = False) -> dict:
                     source_result = library.refresh(item, binding=resolved if session and "root" in resolved else None)
                 else:
                     from .sources import read_source
-                    source_result = (read_source(path, provider, binding=resolved)
-                                     if session and "root" in resolved else read_source(path, provider))
-                if (source_result["source"]["provider"] != provider or
-                        (source_result["source"]["path"] != str(Path(path).absolute()) if session
-                         else Path(source_result["source"]["path"]).resolve() != Path(path).resolve())):
+                    config = facts.VERSION + ":record-v1:" + provider
+                    options = {"binding": resolved} if session and "root" in resolved else {}
+                    if provider == "raw":
+                        options["reuse_raw"] = lambda source: index.cached_replay(source, config)
+                    source_result = read_source(path, provider, **options)
+                actual_provider = source_result["source"]["provider"]
+                if actual_provider != provider:
+                    return _error("source_mismatch",
+                                  f"Reader returned provider {actual_provider!r}, expected {provider!r}.", 1)
+                if (source_result["source"]["path"] != str(Path(path).absolute()) if session
+                        else Path(source_result["source"]["path"]).resolve() != Path(path).resolve()):
                     return _error("source_mismatch", "reader returned another source", 1)
                 if expected_session and source_result["source"]["session_id"] != expected_session:
                     return _error("source_mismatch", "resolved session does not match source", 1)
                 if session:
                     check_binding(resolved)
-                if not indexed:
+                reused = not indexed and source_result.get("index_action") == "cached"
+                if not indexed and not reused:
                     events = facts.extract(source_result["records"])
-                    config = facts.VERSION + ":record-v1:" + str(source_result["source"].get("provider", provider))
                     index.put(source_result, events, config=config)
                 source_id = source_result["source"]["source_id"]
                 limit = arguments.get("limit", 20)
@@ -179,6 +185,9 @@ def read(arguments: dict, *, render: bool = False) -> dict:
                     else:
                         result = query.list_events(index, source_id, limit=limit, kind=arguments.get("kind"),
                                                    since_cursor=arguments.get("since_cursor"), reserve=reserve)
+                if reused and (result["source"]["generation"] != source_result["source"]["generation"]
+                               or result["pipeline"]["config"] != config):
+                    return _error("source_changed", "recording changed during the cached read. Retry the request.", 1)
                 result["errors"] = source_result.get("errors", [])
             coverage = result.get("coverage", {})
             partial = bool(result.get("errors")) or not coverage.get("complete", False)

@@ -284,7 +284,7 @@ _EXAMPLES = {
         "move_tab": "move this tab to position 1",
     },
     "agents": "start codex in /abs/dir  |  wait for codex in /abs/dir to finish  |  "
-              "tell codex in /abs/dir: run the tests",
+              "tell codex in /abs/dir: run the tests  |  tell codex in pane 7: run the tests",
     "apps": "open the pdf viewer  |  play super kilix  |  hide the clock  |  set the font size to 14",
     "system": "show memory  |  show failed services  |  is curl installed?",
     "files": "find pdf files in Downloads  |  find text \"TODO\" in projects",
@@ -339,7 +339,7 @@ def _other_job(job: str, request: str) -> str | None:
     try:
         if job != "agents":
             import agents
-            if agents.parse(request, None):
+            if agents.parse(request, None) or agents.pane_message(request) is not None:
                 return "agents"
         if job != "system":
             import system_job
@@ -398,7 +398,14 @@ def _hint(job: str, request: str, result: dict) -> str | None:
     return f"accepted forms: {examples}" if examples else None
 
 
-def _recorded(job: str, engine, request: str, options: Options, run, exact=None) -> dict:
+class _Control:
+    # History reads the label. Looking it up on a lazy engine would load a
+    # model even when local input validation already refused the request.
+    label = "control"
+
+
+def _recorded(job: str, engine, request: str, options: Options, run, exact=None,
+              check=check_prompt) -> dict:
     """Check the prompt, ask the engine, run its calls, and record the request
     in the local history (history.py) whatever happens."""
     started = time.monotonic()
@@ -406,12 +413,13 @@ def _recorded(job: str, engine, request: str, options: Options, run, exact=None)
     given, checked, calls, result, private = request, None, None, None, None
     try:
         try:
-            request = checked = check_prompt(request)
+            request = checked = check(request)
         except ValueError as error:
+            engine = _Control
             result = {"request": request, "status": 1, "note": str(error), "items": []}
             return result
         if exact is not None and (result := exact(request)) is not None:
-            engine = type("Exact", (), {"label": "control"})()   # recorded as the exact route
+            engine = _Control
             return result
         engine.reset()
         calls, unusable = reply_calls(engine.complete(request))
@@ -630,22 +638,40 @@ def run_agents_request(engine, request: str, options: Options,
                        confirm: Callable[[str], bool] = _terminal_confirm, *,
                        cwd: str | None = None, baseline: bool = False) -> dict:
     """One agents-job request, as the same record as run_request."""
+    import agents
+
+    def refused(request):
+        record = {"request": request, "status": 1, "items": [], "note": agents.why_not(request)}
+        record["hint"] = _hint("agents", request, record)
+        return record
+
     def exact(request):
-        # A request the agents grammar reads completely needs no model; its
-        # calls are admitted by the same checks (agents.exact_calls).
-        import agents
-        found = agents.exact_calls(request)
-        if found:
-            return run_agents_calls(request, found, options, cwd=cwd, confirm=confirm, exact=True)
-        if baseline or agents.subagent_request(request):
-            return {"request": request, "status": 1, "items": [],
-                    "note": "No complete agent launch, wait or message matched the grammar."}
-        return None
+        message = agents.pane_message(request)
+        if message is not None:
+            return _perform_agents(request, [message], options, cwd, confirm=confirm, exact=True)
+        if agents.pane_directive(request):
+            return refused(request)  # never reinterpret a broken address as a directory
+        # interpret re-parses the same text and refuses *every* proposal if
+        # there is no reading. A parsed request whose own calls fail matching
+        # (e.g. a resume title ending in "session") can still use a model.
+        calls = agents.grammar_proposal(request)
+        if calls is None:
+            return refused(request)
+        results = agents.interpret(request, calls)
+        if (any(isinstance(r, Refusal) for r in results) and not baseline
+                and not agents.subagent_request(request)):
+            try:
+                check_prompt(request)
+            except ValueError:
+                pass  # outside the engine's domain, keep the actual matching error
+            else:
+                return None
+        return _perform_agents(request, results, options, cwd, confirm=confirm, exact=True)
 
     return _recorded("agents", engine, request, options,
                      lambda request, calls: run_agents_calls(request, calls, options, cwd=cwd,
                                                             confirm=confirm),
-                     exact=exact)
+                     exact=exact, check=agents.check_request)
 
 
 def _review_agents(record, actions, options, cwd, confirm, exact):
@@ -702,9 +728,13 @@ def run_agents_calls(request: str, calls: list, options: Options, *,
     existing contract. Anything refused stops the entire request.
     """
     import agents
+    return _perform_agents(request, agents.interpret(request, calls), options, cwd,
+                           confirm=confirm, exact=exact)
+
+
+def _perform_agents(request, results, options, cwd, *, confirm, exact):
     import agents_kilix
     record = {"request": request, "status": 0, "note": "", "items": []}
-    results = agents.interpret(request, calls)
     if not results:
         record["note"] = "There is no coding-session action in that request."
         return record
@@ -1145,9 +1175,10 @@ def main(argv: list[str] | None = None) -> int:
     agents_help = ("Directory resolution order: an explicit ~/ or absolute path; 'here' "
                    "(the calling pane's directory); exact entries in "
                    "~/.config/kilix-needle/dirs.json; then a unique exact checkout name "
-                   "across all scanned depths under ~/gpu_terminal or ~/research (to depth "
+                   "across all scanned depths under ~/gpu_terminal (to depth "
                    "3). Names shorter than 3 characters are not scanned. dirs.json is a "
-                   "JSON object mapping request names and aliases to absolute paths.")
+                   "JSON object mapping request names and aliases to absolute paths. "
+                   "To message one verified pane, use 'tell codex in pane 7: run the tests'.")
     parser = argparse.ArgumentParser(prog="kilix-needle" if routed else f"kilix-needle {job}",
                                      description=__doc__,
                                      epilog=agents_help if job == "agents" else None,

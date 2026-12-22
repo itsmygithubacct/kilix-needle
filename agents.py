@@ -293,7 +293,7 @@ _CONTROL_AGENT = re.compile(
     r"|\b(?:close|kill|quit|exit|terminate)\b(?:\W+(?:the|this|that|your|its|my|all))?\W+"
     r"(?:session|sessions|pane|panes|tab|tabs|window)\b")
 # Words after "in"/"at" that are not directories ("at once", "in the background").
-_NOT_A_DIR = frozenset("""once background foreground tmux screen parallel progress charge
+_NOT_A_DIR = frozenset("""once background foreground tmux screen pane parallel progress charge
 supervision general time order place case turn full detail private public secret silence
 peace sequence batch bulk total fact short advance addition particular front back middle
 charge person mind review debug verbose quiet silent sandbox docker container meantime
@@ -1033,7 +1033,7 @@ def _match(call: dict, want: Want, dirs) -> tuple[Action | None, str]:
     if not text:
         return None, why or "a message needs its text"
     if len(text.encode()) > 1024:
-        return None, "a message is at most 1024 bytes"
+        return None, payload_limit("message")
     flag = args.get("wait")
     if flag not in (None, True, False) or bool(flag) != bool(want.get("wait")):
         return None, ("the request says to wait until it is done first" if want.get("wait")
@@ -1044,14 +1044,104 @@ def _match(call: dict, want: Want, dirs) -> tuple[Action | None, str]:
     return Action(name, out), ""
 
 
-def _why_not(request: str) -> str:
-    low = _lower(normalize(request))
+def _message_head(request: str) -> bool:
+    low = _lower(_plain(request))
+    return bool(_TELL.match(low, _PREAMBLE.match(low).end())
+                or re.match(r"(?:relay|pass)\b", low))
+
+
+def pane_directive(request: str) -> bool:
+    """Reserve a malformed pane address for refusal, never for execution."""
+    head = request.partition(":")[0].strip()
+    if not re.search(r"\bpane\s+[0-9]", head, re.I):
+        return False
+    import commands_contract
+    return commands_contract.addresses_pane(head) or bool(re.match(r"message\s+only\b", head, re.I))
+
+
+def payload_limit(what: str) -> str:
+    return (f"a {what} must fit on one line of at most 1024 bytes in UTF-8. "
+            "Shorten it or put the details in a file and give its path")
+
+
+def why_not(request: str) -> str:
+    """Diagnose a failed reading without treating the message as instructions."""
+    head, marker, body = request.partition(":")
+    low = _lower(normalize(head))
+    message = _message_head(head)
+    if marker and len(body.strip().encode(errors="replace")) > 1024:
+        return payload_limit("message" if message else "launch prompt")
+    if message:
+        import commands_contract
+        if ((marker and not body.strip(_QUOTES_AND_BLANKS))
+                or (not marker and commands_contract.addresses_pane(head, address_only=True))):
+            return "the message text is missing. Add a colon and the text after the target"
+        if marker:
+            bare = normalize(body).lstrip(_QUOTES_AND_BLANKS)
+            if (not bare or not bare[0].isalnum()
+                    or bare.casefold().rstrip(_QUOTES_AND_BLANKS + ".!") in _EXIT_WORDS):
+                return "use ordinary message text starting with a letter or digit, without a client command"
+        if pane_directive(request):
+            return ("could not read one exact pane target and message. Name one pane, "
+                    "then put the entire message after a colon")
+        # A quoted message or a "tell ... to ..." body may have no colon.
+        # Its own punctuation and negations are not a diagnosis of the sender.
+        return "could not read the complete target and message. Give the agent and directory or pane number"
     for pattern, reason in _REFUSE:
         if pattern.search(low):
             return reason
     if re.search(r"[.!;]\s+\S", low.rstrip(" .!")):
         return "the request says more than one sentence"
     return "the request isn't a launch, wait or message this job can read"
+
+
+def check_request(request: str) -> str:
+    """The grammar's input bound is independent of the small engine's prompt."""
+    request = request.strip()
+    if not request:
+        raise ValueError("the request is empty")
+    if len(request) > MAX_REQUEST:
+        raise ValueError(f"an agent request is at most {MAX_REQUEST} characters")
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") for ch in request):
+        head, marker, body = request.partition(":")
+        if marker and len(body.strip().encode(errors="replace")) > 1024:
+            raise ValueError(payload_limit("message" if _message_head(head) else "launch prompt"))
+        raise ValueError("use one line of visible text without control characters")
+    return request
+
+
+def invalid_agent_payload(request: str) -> bool:
+    """Route an invalid agent brief to its own input error, never an action.
+
+    Only test the address with a short payload once the original input is
+    certain to fail check_request. The router always passes the original on.
+    """
+    head, marker, _ = request.partition(":")
+    if not marker:
+        return False
+    try:
+        check_request(request)
+    except ValueError:
+        wants = parse(head + ": check", None)
+        return bool(wants and len(wants) == 1 and (wants[0].get("prompt") or wants[0].get("text")))
+    return False
+
+
+def pane_message(request: str) -> Action | None:
+    """One exact Ask message to a numbered pane, never a model proposal.
+
+    Keep launches, directory targets and batches on their own paths. In
+    particular, a mention of a pane in a task is not a target.
+    """
+    if len(request) > MAX_REQUEST or not re.search(r"\bpane\s+[0-9]", request, re.I):
+        return None
+    import commands_contract
+    calls = commands_contract.exact_calls(request)
+    if (not calls or len(calls) != 1 or calls[0]["name"] != "message_agent"
+            or "pane" not in calls[0]["arguments"]):
+        return None
+    admission = commands_contract.admit(request, calls)
+    return admission.actions[0] if admission.actions else None
 
 
 # How agents word a launch (Codex route benchmark, 2026-09-29): "start a
@@ -1085,16 +1175,23 @@ _LAUNCH_REWRITES = (
 )
 
 
+def grammar_proposal(request: str) -> list | None:
+    """Untrusted calls from the complete reading. Always pass through interpret."""
+    wants = parse(request, None)
+    if not wants:
+        return None
+    return [{"name": w.kind,
+             "arguments": {k: (v.text.strip() if isinstance(v, Payload) else v) for k, v in w.args}}
+            for w in wants]
+
+
 def exact_calls(request: str) -> list | None:
     """The calls this job's own reading of the request states, when the checks
     admit every one: no model is needed for them (route benchmark, gpt-6-luna:
     the tuned model rewrote long directories and every launch was refused)."""
-    wants = parse(request, None)
-    if not wants:
+    calls = grammar_proposal(request)
+    if not calls:
         return None
-    calls = [{"name": w.kind,
-              "arguments": {k: (v.text.strip() if isinstance(v, Payload) else v) for k, v in w.args}}
-             for w in wants]
     results = interpret(request, calls)
     if not results or not all(isinstance(r, Action) for r in results):
         return None
@@ -1305,7 +1402,7 @@ def interpret(request: str, calls: list, dirs: dict | None = None) -> list:
                           and isinstance(c.get("arguments"), dict)]
     wants = parse(request, dirs)
     if wants is None:
-        reason = _why_not(request)
+        reason = why_not(request)
         return [Refusal(call["name"], reason) for call in calls]
     why = ""
     for reading in _readings(wants):

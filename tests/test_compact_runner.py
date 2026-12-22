@@ -579,3 +579,24 @@ class PaneTargetRunner(unittest.TestCase):
         self.panes[90]['activity'] = 'idle'
         self.assertEqual(self.run_request('wait for pane 90 to finish')['status'], 0)
         self.assertEqual(self.sent, [])
+
+    def test_the_named_session_is_bound_to_the_plan_and_checked_again(self):
+        request = 'tell pane 91 (checks): go'
+        self.refused(request, 'cannot verify label')
+        self.panes[91]['coding_session'].update(title='other')
+        self.refused(request, 'does not match')
+        self.panes[91]['coding_session'].update(title='checks', session_id='first')
+        plan = self.run_request(request, dry_run=True, operation_id='check-id')
+        self.panes[91]['coding_session'].update(session_id='second')
+        self.assertEqual(self.run_request(request, operation_id='check-id',
+                                          expected_plan=plan['plan_id'])['status'], 1)
+        def replace():
+            changed = self.agent_pane(91, 'codex', broker='c' * 16)
+            changed['coding_session'].update(title='other', session_id='second')
+            self.panes[91] = changed
+        self.later = [replace]
+        self.assertIn('does not match', self.run_request(request)['items'][0]['reason'])
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.run_request('wait for pane 91 (other)')['status'], 0)
+        self.assertEqual(self.run_request('tell pane 91 (other): go')['status'], 0)
+        self.assertEqual(len(self.sent), 1)

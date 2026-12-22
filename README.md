@@ -269,8 +269,10 @@ kilix grammar agents 'launch a Claude subagent named docs here with model claude
 kilix-needle agents 'tb-agent review grok -C ~/project --prompt Review the patch'
 ```
 
-The agents grammar reads these requests directly. `--baseline` also disables
-model fallback for other agents requests. The grammar accepts one fresh
+The agents grammar reads these requests directly. When it cannot read a
+complete request, the job refuses immediately. A model can only propose
+another spelling of a request the grammar already reads. `--baseline`
+disables that fallback as well. The grammar accepts one fresh
 launch at a time. Omit the session name to generate one. It always uses
 `--new` and sends a brief on standard input. A duplicate name returns a
 conflict. Use `tb attach NAME` to sign in or inspect the session. A
@@ -294,6 +296,12 @@ kilix-needle agents "tell the codex session in kilix not to push"
 The MCP tools are `kilix_agents_plan` and `kilix_agents_act`. The plan tool
 and CLI `--dry-run` resolve the request without performing its actions.
 The job exposes `agent`, `subagent`, `wait` and `tell`.
+
+To address an existing session by number, try `tell codex in pane 7: run
+the tests`. The Ask and agents MCP tools both check the
+[pane and its broker](docs/ask-pane-targets.md#messaging-from-mcp).
+Use `kilix panes list --json` to check the number. Messages and launch
+prompts fit on one line of at most 1024 bytes in UTF-8.
 
 **Consent and checks.** For an ordinary start use `kilix-needle ask` or
 the routed CLI. The checked launcher leaves folder trust to the user.

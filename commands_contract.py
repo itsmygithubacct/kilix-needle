@@ -29,7 +29,7 @@ _SCHEMAS = {tool['name']: tool['parameters'] for tool in TOOLS}
 _PROPERTIES = {name: set(schema['properties']) for name, schema in _SCHEMAS.items()}
 _REQUIRED = {name: set(schema.get('required', ())) for name, schema in _SCHEMAS.items()}
 # Grammar-only arguments (2026-11-24): a wait or a message may name its session
-# by Kilix pane number, optionally with the pane's broker id. commands-tools.json
+# by Kilix pane number, optionally with a label and broker id. commands-tools.json
 # is pinned (compact_model.TOOLS_SHA256, the Needle3 manifest) and is what the
 # command models are prompted with, so it does not change: these arguments exist
 # only in what the grammar itself reads, and a command model's proposal is held
@@ -37,17 +37,20 @@ _REQUIRED = {name: set(schema.get('required', ())) for name, schema in _SCHEMAS.
 # optional (the runner names the agent it finds there and checks a named one)
 # and "directory" is not allowed. The runner verifies the pane before anything
 # is typed (agents_kilix.find_pane).
-GRAMMAR_ONLY = {'wait_for_agent': frozenset({'pane', 'broker'}),
-                'message_agent': frozenset({'pane', 'broker'})}
+PANE_FIELDS = frozenset({'pane', 'label', 'broker'})
+GRAMMAR_ONLY = {'wait_for_agent': PANE_FIELDS, 'message_agent': PANE_FIELDS}
 PANE_AGENTS = ('claude', 'codex', 'grok')
 _PANE_NUMBER = re.compile(r'[1-9][0-9]{0,8}')
 _BROKER_ID = re.compile(r'[0-9a-f]{16,64}')     # Kilix's own agent-control accepts these
+# A short literal session name. Keep "(broker ...)" exclusively for broker ids.
+_PANE_LABEL = re.compile(r'(?ai:(?!broker(?![\w.-]))[a-z0-9][a-z0-9_.-]{0,127})')
 # "pane 143", "Kilix pane 9", with its broker: "pane 32 broker <id>", "on broker
 # <id>", ", broker <id>", "with broker session <id>", "(broker <id>)". The number
 # is copied, never inferred: "pane503", "session 518" or "the pane on the left"
 # is no target. Matched without case, so a broker id is checked again by
 # _BROKER_ID, which takes lowercase hex only.
 PANE_SPAN = (r'\b(?:kilix\s+)?pane\s+(?P<pane>[1-9][0-9]{0,8})(?![\w-]|\.[\w-])'
+             r'(?:\s*\(\s*(?P<label>' + _PANE_LABEL.pattern + r')\s*\))?'
              r'(?:\s*,?\s*(?:(?:on|with)\s+)?(?:the\s+)?broker(?:\s+session)?(?:\s+id)?\s+(?P<broker>[0-9a-fA-F]{16,64})(?![\w-]|\.[\w-])'
              r'|\s*\(\s*broker\s+(?P<paren>[0-9a-fA-F]{16,64})\s*\))?')
 _APPS = set(_SCHEMAS['open_app']['properties']['app']['enum'])
@@ -270,6 +273,16 @@ _P_WAIT_TAILS = ('', 'to finish', 'finishes', 'is idle', 'is done', 'is finished
                  'finishes its current turn', 'to complete its turn', 'completes its turn')
 
 
+def addresses_pane(request, *, address_only=False):
+    """An explicit message address, even when there is no usable body.
+
+    Only for routing a refusal. Execution requires the whole reading.
+    """
+    text = request.strip()
+    match = _P_TELL.fullmatch if address_only else _P_TELL.match
+    return match(text, _PREAMBLE.match(text).end()) is not None
+
+
 def _pane_args(found):
     """The target's arguments, or None when a broker id is not lowercase hex."""
     broker = found['broker'] or found['paren']
@@ -277,15 +290,23 @@ def _pane_args(found):
         return None
     args = {'agent': found['agent'].split()[0].casefold()} if found['agent'] else {}
     args['pane'] = found['pane']
+    if found['label']:
+        args['label'] = found['label']
     if broker:
         args['broker'] = broker
     return args
 
 
+def pane_location(args):
+    words = 'pane ' + args['pane']
+    if args.get('label'):
+        words += ' (' + args['label'] + ')'
+    return words + (' with broker ' + args['broker'] if args.get('broker') else '')
+
+
 def pane_words(args):
-    """A pane target in the grammar's plain wording: "codex in pane 9 with broker <id>"."""
-    words = (args['agent'] if 'agent' in args else 'the session') + ' in pane ' + args['pane']
-    return words + (' with broker ' + args['broker'] if 'broker' in args else '')
+    """A pane target in the grammar's plain wording."""
+    return args.get('agent', 'the session') + ' in ' + pane_location(args)
 
 
 def _pane_calls(text, closed_payload=False):
@@ -779,11 +800,13 @@ def _frame_pane(folded, tokens, values, agents, kinds, meta):
     if (kinds.count('n') != 1 or len(agents) > 1 or 'grok' in agents
             or {'d', 'x', 'f', 'm', 'p'} & set(kinds)):
         return None     # a pane and a directory, two panes, or a launch's words
-    pane, broker = values[int(next(value for kind, value in tokens if kind == 'n'))]
+    pane, label, broker = values[int(next(value for kind, value in tokens if kind == 'n'))]
     if broker is not None and not _BROKER_ID.fullmatch(broker):
         return None
     args = {'agent': agents[0]} if agents else {}
     args['pane'] = pane
+    if label:
+        args['label'] = label
     if broker:
         args['broker'] = broker
     if 't' not in kinds and _F_WAIT_PANE.fullmatch(folded):
@@ -872,7 +895,7 @@ def _frame_calls(clause, payload=None):
 
     # 2b. A pane target, before a word of place can take "in pane".
     def paned(found):
-        values.append((found['pane'], found['broker'] or found['paren']))
+        values.append((found['pane'], found['label'], found['broker'] or found['paren']))
         return f' \0n{len(values) - 1}\0 '
     words = _F_PANE.sub(paned, words)
 
@@ -1071,7 +1094,10 @@ def _sendable(request, calls):
             if value is None:
                 continue
             bare = unicodedata.normalize('NFKC', value).lstrip(agents._QUOTES_AND_BLANKS)
-            if bare and not bare[0].isalnum() or bare.lower().rstrip(agents._QUOTES_AND_BLANKS + '.!') in agents._EXIT_WORDS:
+            # A numbered target needs actual text. Other command shapes
+            # preserve their existing literal treatment of lone quote marks.
+            if (not bare and 'pane' in arguments or bare and not bare[0].isalnum()
+                    or bare.lower().rstrip(agents._QUOTES_AND_BLANKS + '.!') in agents._EXIT_WORDS):
                 return False
             rest = rest.replace(value, ' ').replace(_unquoted(value), ' ')
             if any(value in inner for inner in quoted) or any(
@@ -1566,11 +1592,12 @@ def _canonical(calls, cwd=None, *, published=False):
                 raise ValueError('unknown application or incompatible file path')
         elif 'pane' in args:
             if ('directory' in args or not _PANE_NUMBER.fullmatch(args['pane'])
+                    or 'label' in args and not _PANE_LABEL.fullmatch(args['label'])
                     or 'broker' in args and not _BROKER_ID.fullmatch(args['broker'])
                     or args.get('agent','claude') not in PANE_AGENTS):
                 raise ValueError('invalid pane target')
-        elif 'broker' in args:
-            raise ValueError('a broker id belongs to a pane target')
+        elif 'broker' in args or 'label' in args:
+            raise ValueError('a broker id or label belongs to a pane target')
         else:
             args.setdefault('directory','here')
             if args['directory']=='.':args['directory']='here'
@@ -1610,7 +1637,7 @@ def admit(request, calls, *, cwd=None, published=False):
             actions.append(agents.Action('agent',translated))
         elif 'pane' in args:
             # The runner resolves and verifies the pane (agents_kilix.find_pane).
-            jobs.add('agents');translated={key:args[key] for key in ('pane','broker','agent') if key in args}
+            jobs.add('agents');translated={key:args[key] for key in ('pane','label','broker','agent') if key in args}
             if name=='wait_for_agent':translated['for']='idle';kind='wait'
             else:translated['text']=args['text'];kind='tell'
             actions.append(agents.Action(kind,translated))

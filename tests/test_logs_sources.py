@@ -2,11 +2,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from needle_logs.sources import SourceError, read_source
+from needle_logs import sources, terminal
 from needle_logs.normalize import pointer_value
 
 
@@ -86,6 +88,45 @@ class SourceTests(unittest.TestCase):
                             and r["quality"] == "approximate" for r in out["records"]))
         self.assertTrue(out["source"]["replay"]["size_recorded"])
         self.assertFalse(out["source"]["replay"]["rotated"])
+
+    def test_batched_cells_match_every_frame_and_scroll_of_the_pinned_screen(self):
+        replay = sources._replayer()
+        package = sys.modules[sources._REPLAY_MODULE]
+        original = sys.modules[sources._REPLAY_MODULE + ".screen"].Screen
+        batched = terminal.bulk_screen(original)
+        payloads = (
+            b"1234567890123456wrap\r\nshort\rnew text\r\n" * 9,
+            b"\033[?2026h\033[3;5Hoffset write\033[1;1Hfirst update\033[?2026l" * 3,
+            b"\033[?1049h\033[?7loversized write should not wrap\033[?7h\033[?1049l",
+            "你好a\u0301🙂\rASCII overwrite\r\né\tmore text".encode(),
+            b"\033]0;title\007\033[2J\033[4;8H123456789\033[K\r\n\033[1;2Hnew screen",
+            b"\033_kilix-transcript;rows=5;cols=32\033\\resize me\r\n" * 6,
+        )
+
+        def frames(screen, warm):
+            out = []
+            instance = screen(4, 16, warm=warm, idle_bytes=14,
+                              on_frame=lambda s, why: out.append((why, s.x, s.y, s.wrap_pending, s.lines())),
+                              on_scroll=lambda s, line: out.append(("scroll", line)),
+                              on_title=lambda title: out.append(("title", title)))
+            for data in payloads:
+                instance.feed(data)
+            instance.finish()
+            return out
+
+        for warm in (True, False):
+            self.assertEqual(frames(batched, warm), frames(original, warm))
+        data = b"".join(payloads)
+        with patch.object(package, "Screen", original):
+            expected = replay(data).as_dict()
+        self.assertEqual(replay(data).as_dict(), expected)
+
+    def test_plain_line_controls_include_del_and_bidi_marks(self):
+        self.assertEqual(terminal.plain_lines(b"one\tline\n"), ([(0, 9, "one\tline")], []))
+        for control in (0, 8, 11, 12, 13, 31, 127, 128, 159, 0x202a, 0x202e, 0x2066, 0x2069):
+            with self.subTest(control=control):
+                _, gaps = terminal.plain_lines(("first\n" + chr(control) + "after\n").encode())
+                self.assertEqual(gaps[0]["code"], "terminal_controls")
 
     def test_invalid_utf8_is_a_gap(self):
         self.path.write_bytes(b"\xff\n")

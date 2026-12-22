@@ -450,12 +450,13 @@ def route(text: str, model_: Model | None = None) -> Route:
     If classification fails, the error stage cannot act."""
     if log_search(text) is not None:
         return Route(0, "logs", claims=["logs"])
-    # The agents grammar either reads this entire directive or refuses it.
-    # A pane or tmux command inferred from part of it must never take over.
+    # Never route part of a subagent directive, or the words of an exact
+    # message to another job (including words inside the message body).
     import agents
-    if agents.subagent_request(text):
-        return Route(0, "agents", claims=["agents"])
     try:
+        if (agents.subagent_request(text) or agents.pane_directive(text) or agents.invalid_agent_payload(text)
+                or agents.pane_message(text) is not None):
+            return Route(0, "agents", claims=["agents"])
         return _route(text, model_ or model())
     except Exception as error:      # noqa: BLE001 - fail closed
         return Route("error", None, note=f"router failed: {type(error).__name__}: {error}"[:300])

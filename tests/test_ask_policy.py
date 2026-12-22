@@ -285,7 +285,8 @@ class HumanQueries(unittest.TestCase):
 class HumanLegacySessions(unittest.TestCase):
     def setUp(self):
         from pathlib import Path
-        self.pane = {'pane_id': 42, 'coding_session': {'provider': 'codex'},
+        self.pane = {'pane_id': 42, 'coding_session': {'provider': 'codex', 'cwd': '/project',
+                                                      'title': 'ci-watch', 'session_id': 'one'},
                      'activity': 'idle', 'broker': 'broker-42'}
         def fake(name, value):
             return self.enterContext(patch('agents_kilix.' + name, return_value=value))
@@ -364,3 +365,22 @@ class HumanLegacySessions(unittest.TestCase):
             self.assertEqual(record['status'], 1)
             confirm.assert_not_called()
         self.send.assert_not_called()
+
+    def test_named_pane_has_the_same_checks_before_automatic_delivery(self):
+        text = 'tell codex in pane 42 (ci-watch): report tests'
+        for mismatch in ('ci-other', 'CI-watch', 'ci watch'):
+            with self.subTest(label=mismatch):
+                record, question = self.exercise(text.replace('ci-watch', mismatch), answer=True)
+                self.assertEqual(record['status'], 1, record)
+                self.send.assert_not_called()
+                question.assert_not_called()
+        with patch.dict('os.environ', {'KILIX_ASK_CONFIRM': 'always'}):
+            record, question = self.exercise(text)
+            question.assert_called_once()
+            self.send.assert_not_called()
+        record, question = self.exercise(text)
+        question.assert_not_called()
+        self.assertEqual(record['status'], 0, record)
+        self.assertEqual(self.send.call_args_list[0].args[0],
+                         ['agent-control', 'send', '42', '--expect-broker', 'broker-42',
+                          '--text', 'report tests', '--submit'])
