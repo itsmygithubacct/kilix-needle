@@ -213,7 +213,8 @@ remain unchanged. `kick off a Codex session` is also an explicit launch form.
 
 In launch requests, `here`, `in .`, `in this repo` and `in the current project`
 mean the calling directory. Spell out a different root if needed. Paths
-beginning with `./` or `../` are relative to the caller. Supply a direction
+beginning with `./` or `../` are relative to the caller. In a launch,
+`under ./src` sets the working directory. Supply a separate direction
 for a new split. `open a new pane on the left and launch Codex in ./src`
 is one launch. An existing pane such as "the left pane" is ambiguous here.
 

@@ -94,6 +94,27 @@ class CommandBoundaries(unittest.TestCase):
         bad = 'start codex in a new pane above using unknown-model'
         self.assertFalse(contract.admit(bad, contract.exact_calls(bad) or []).actions)
 
+    def test_under_an_explicit_path_sets_the_directory_without_creating_a_split(self):
+        for location, path in (('under ./lotus', './lotus'),
+                               ('under the ./lotus directory', './lotus'),
+                               ('under the folder "/lab/Glass Bay"', '/lab/Glass Bay'),
+                               ('under "../Glass Bay"', '../Glass Bay')):
+            request = 'Launch Codex ' + location
+            with self.subTest(request=request):
+                self.check(request, [call('start_codex', directory=path)])
+                self.check(request + ' in a left split', [call('start_codex', directory=path, place='left')])
+                self.check(request + ' with task "samples under 4"',
+                           [call('start_codex', directory=path, task='samples under 4')])
+                for rest in (' if ready', ' in the current project', ' in /other', ' then close the tab'):
+                    self.refuse(request + rest)
+        for words in ('the current pane', 'the directory', '"right"', 'the folder', 'bare-word'):
+            self.refuse('Launch Codex under ' + words)
+        for request in ('Tell Codex under ./lotus: run all tests', 'Wait for Codex under ./lotus',
+                        'Open ./draft.pdf under ./lotus', 'Launch Codex under ./lotus under ./lotus'):
+            self.refuse(request)
+        self.check('Start Codex under "./lotus under water" using gpt-6: test views',
+                   [call('start_codex', directory='./lotus under water', model='gpt-6', task='test views')])
+
     def test_pdf_aliases_and_relative_literals(self):
         for path in ('Notes.v3.PDF', './notes.pdf', '../plans/part-3.pdf', 'docs/a.pdf', '~/docs/a.pdf'):
             wanted = [call('open_app', app='kilix-pdf', file_path=path)]

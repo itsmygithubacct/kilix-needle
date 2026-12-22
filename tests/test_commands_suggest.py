@@ -935,6 +935,20 @@ class Decider(unittest.TestCase):
 class Rules(unittest.TestCase):
     """refusal(): what the request's own words rule out, whichever model made the plan."""
 
+    def test_the_folder_preposition_cannot_invent_a_split_or_a_directory(self):
+        for text in ('Get me Codex under ./lotus', 'Codex under the ./lotus directory',
+                     'Start up Codex under ./lotus in a new tab',
+                     'Bring up Codex under the folder "./lotus"'):
+            with self.subTest(text=text):
+                self.assertIsNone(suggest.refusal(text, [call('start_codex', directory='./lotus')]))
+                self.assertIsNotNone(suggest.refusal(text, [
+                    call('start_codex', directory='./lotus', place='down')]))
+        for text in ('Put Codex in another tab', 'Codex and another one in separate splits',
+                     'I want a new Codex split under me'):
+            self.assertEqual(suggest.spans(text)[0], [])
+        self.assertIsNone(suggest.refusal('Put Codex in a split under the current pane in ./lotus',
+                                         [call('start_codex', directory='./lotus', place='down')]))
+
     def test_a_plan_the_request_states_is_allowed(self):
         cases = {
             "Bring up the notepad app for me.": [call("open_app", app="kilix-notepad")],

@@ -633,7 +633,9 @@ def _outside_quotes(text, position):
 # ---------------------------------------------------------------------------
 _F_QUOTES = {'"': '"', "'": "'", '“': '”', '‘': '’'}
 # A word of place directly before a quoted or bare name makes it a directory.
+_UNDER_DIRECTORY = r'\bunder\s+(?:the\s+)?(?:(?:directory|folder|dir)\s+)?'
 _F_PLACE_CUE = re.compile(r'(?:\b(?:in|inside|within|at)\s+(?:the\s+)?(?:(?:directory|folder|dir|repo|repository)\s+)?'
+                          r'|' + _UNDER_DIRECTORY +
                           r'|\b(?:directory|dir|folder)\s+(?:called\s+|named\s+)?)$', re.I)
 _F_PATH = re.compile(r'(?<![^\s(])((?:~|\.\.?)?/[^\s;,?"\'“”‘’]+)')
 # A bare directory name: words joined by "-" or ".", starting with a letter
@@ -908,6 +910,17 @@ def _frame_calls(clause, payload=None):
         if _F_NOT_BARE.fullmatch(found['bare']):
             refused.append(found.group('bare'))
         return token('d', found.group('bare'))
+
+    # "Under ./src" supplies a directory, never a split below. Require a
+    # written path so a bare place or layout word cannot become a project.
+    def under(found):
+        path = values[int(found['index'])]
+        if not path.startswith(('/', './', '../', '~/')):
+            refused.append(path)
+        return located(found)
+
+    words, under_path = re.subn(_UNDER_DIRECTORY + r'\0L(?P<index>\d+)\0' + _F_LOC_NOUN + r'(?![\w-])',
+                                under, words, flags=re.I)
     words = re.sub(_F_LOC_INTRO + r'(?:\0L(?P<index>\d+)\0|(?P<bare>' + _F_BARE + r'))' + _F_LOC_NOUN + r'(?![\w-])',
                    located, words, flags=re.I)
     words = re.sub(r'\bwith\s+\0L(?P<index>\d+)\0\s+as\s+(?:its|the)\s+working\s+directory\b',
@@ -967,7 +980,7 @@ def _frame_calls(clause, payload=None):
     kinds = [kind for kind, _ in tokens]
     if any(kinds.count(kind) > 1 for kind in 'dpmtf'):
         return None
-    if local_launch and not (_F_LAUNCH_U if payload is not None else _F_LAUNCH).fullmatch(folded):
+    if (local_launch or under_path) and not (_F_LAUNCH_U if payload is not None else _F_LAUNCH).fullmatch(folded):
         return None
     if payload is not None:
         return _marked_frame(body, tokens, values)

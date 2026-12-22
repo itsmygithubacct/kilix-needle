@@ -71,7 +71,8 @@ NOT_NAMES = {'directory', 'dir', 'folder', 'repo', 'repository', 'project', 'wor
              'calculator', 'notepad', 'file', 'claude', 'codex', 'parallel', 'background', 'order', 'turn',
              'sequence', 'addition', 'once', 'all', 'least', 'first', 'last', 'place', 'one', 'two', 'both',
              'each', 'time', 'the', 'my', 'a', 'an', 'this', 'that', 'our', 'your', 'its', 'new', 'fresh',
-             'current', 'same', 'working', 'present', 'of', 'kilix', 'cwd'}
+             'current', 'same', 'working', 'present', 'of', 'kilix', 'cwd', 'another', 'separate',
+             'different', 'me', 'us', 'page'}
 # Words the five tools cannot express: a request that uses one is not a plain command.
 NOT_NOW = re.compile(r'\b(?:if|unless|provided|providing|assuming|in\s+case|as\s+long\s+as|when|whenever|once|or|'
                      r'never|later|tomorrow|tonight|should|maybe|how|what|why|which|not|every|each|daily|weekly|'
@@ -93,7 +94,9 @@ MORE_CUE = re.compile(r'\b(?:and|then|also|plus|both|afterwards|next)\b|;', re.I
 PLACE_WORD = {'right': re.compile(r'\bright(?:-hand)?\b', re.I), 'left': re.compile(r'\bleft(?:-hand)?\b', re.I),
               'up': re.compile(r'\b(?:above|top|upper)\b|\bup\s+(?:split|pane)|\b(?:split|pane)\s+up\b', re.I),
               'down': re.compile(r'\b(?:down|below|beneath|under|underneath|bottom|lower)\b', re.I)}
-PLACE_CUE = re.compile(r'\b(?:split|pane|tab|right|left|above|below|beneath|under|underneath|over|up|down|top|'
+# Neither "bring up" nor "in a tab" asks for a split. An "up split"
+# already has its own cue.
+PLACE_CUE = re.compile(r'\b(?:split|pane|right|left|above|below|beneath|under|underneath|over|down|top|'
                        r'bottom|upper|lower|beside|side|vertical|vertically|horizontal|horizontally)\b', re.I)
 # An agent or application can only be chosen when the request's own words name it.
 AGENT_CUE = {'claude': re.compile(r'\bclaude\b', re.I), 'codex': re.compile(r'\bcodex\b', re.I)}
@@ -270,6 +273,11 @@ def _scan(request):
     for found in BARE_PATH.finditer(outside):
         paths.append(found.group(1).rstrip('.,:!)'))
     plain = BARE_PATH.sub(_blank, outside)
+    # "Under ./src" is a directory, never a split below. Mask its
+    # optional trailing noun too, before "folder in" can name "in".
+    if paths:
+        plain = re.sub(contract._UNDER_DIRECTORY + r'\0+' + contract._F_LOC_NOUN + r'(?![\w-])',
+                       _blank, plain, flags=re.I)
     plain = _PANE_SPAN.sub(_blank, plain)      # a pane number or broker id is no name or model
     for found in list(BARE_NAME.finditer(plain)):
         group = 1 if found.group(1) else 2
