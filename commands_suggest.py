@@ -194,6 +194,17 @@ def _quotes(request):
 
 
 _PANE_SPAN = re.compile(contract.PANE_SPAN, re.I)
+_PANE_SUFFIX = re.compile(r'\s*(?:[()]|(?:,\s*)?(?:(?:on|with)\s+)?(?:the\s+)?broker\b)', re.I)
+
+
+def _incomplete_pane(masked):
+    """Reject a prefix match that would lose a label or broker in a rewrite."""
+    for match in _PANE_SPAN.finditer(masked):
+        broker = match['broker'] or match['paren']
+        if ((broker and not contract._BROKER_ID.fullmatch(broker))
+                or _PANE_SUFFIX.match(masked, match.end())):
+            return True
+    return False
 
 
 def targets(request):
@@ -368,10 +379,12 @@ CUT_OFF = re.compile(r'\b(?:in|to|with|for|at|from|on|of|the|a|an|and|then)[\s.!
 def refusal(request, calls):
     """Why the request's own words rule this plan out, or None. Every
     suggested plan is held to these rules, whichever model made it."""
-    mentions, texts, models, _masked, plain = _scan(request)
+    mentions, texts, models, masked, plain = _scan(request)
     paths = list(dict.fromkeys(mentions))
     agents, apps, directions = _named(paths, plain)
     panes = targets(request)
+    if panes and _incomplete_pane(masked):
+        return 'unused'
     if not (agents or apps or panes):
         return 'unnamed'
     if NOT_NOW.search(plain):
@@ -431,7 +444,9 @@ def possible(request):
             return False
     except ValueError:
         return False
-    paths, _texts, _models, _masked, plain = spans(request)
+    paths, _texts, _models, masked, plain = spans(request)
+    if _incomplete_pane(masked):
+        return False
     agents, apps, _directions = _named(paths, plain)
     named = agents or apps or targets(request)       # a pane names a session too
     return bool(named) and not NOT_NOW.search(plain) and not CUT_OFF.search(plain)
@@ -684,6 +699,8 @@ def _walk_panes(request, masked, plain, panes):
         return 'target' if WALK_THAT_PANE.search(beside) or re.search(r'\bbroker\b', plain, re.I) else None      # "the pane on the left", "my other pane"
     if WALK_SENDER.search(masked):
         return 'sender'     # "from pane 4, tell pane 9": the pane that sends is no target
+    if _incomplete_pane(masked):
+        return 'target'
     if re.search(r'\bbroker\b', masked, re.I) and any(found['broker'] is None for found in panes):
         return 'target'     # a broker the copier cannot take as written (not lowercase hex)
     unique = set(map(_pane_key, panes))

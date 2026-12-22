@@ -103,7 +103,7 @@ caller's own pane.
 
 ## The tool schema is unchanged
 
-`pane` and `broker` are grammar-only arguments of `wait_for_agent` and
+`pane`, `label` and `broker` are grammar-only arguments of `wait_for_agent` and
 `message_agent` (`commands_contract.GRAMMAR_ONLY`). `commands-tools.json`,
 which the command models are prompted with and whose hash their bundles pin,
 does not change, and a command model's proposal is admitted only against it:

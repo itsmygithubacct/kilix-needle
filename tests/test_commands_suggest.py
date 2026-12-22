@@ -1362,6 +1362,19 @@ class PaneTargetWording(unittest.TestCase):
         proposed, _ = suggest.walk('Hold here till pane 562 (fix-A) is done.', model)
         self.assertEqual(proposed, [call('wait_for_agent', pane='562', label='fix-A')])
 
+    def test_suggestions_cannot_trim_a_broken_pane_address(self):
+        for suffix in ('()', '(two words)', '(unfinished', '(wrong/title)', '(fix-A) (also)',
+                       '(fix-A) broker abc', '(fix-A) (broker bad)', '(fix-A) broker ' + self.BROKER.upper()):
+            request = f'nudge pane 7 {suffix} with "review"'
+            label = {'label': 'fix-A'} if suffix.startswith('(fix-A)') else {}
+            calls = [call('message_agent', pane='7', text='review', **label)]
+            with self.subTest(suffix=suffix):
+                self.assertIsNotNone(suggest.refusal(request, calls))
+                self.assertIsNone(suggest.suggest(request, propose=lambda: self.fail('asked for a proposal')))
+        valid = 'nudge pane 7 (fix-A) with "review pane 8 (two words)"'
+        calls = [call('message_agent', pane='7', label='fix-A', text='review pane 8 (two words)')]
+        self.assertEqual(suggest.suggest(valid, propose=lambda: calls)['calls'], calls)
+
     def test_sentence_reads_back_as_the_same_pane_plan(self):
         for calls in ([call('message_agent', pane='9', text='run it')],
                       [call('message_agent', agent='codex', pane='9', broker=self.BROKER, text='run it')],

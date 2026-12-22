@@ -136,7 +136,7 @@ More rules shape the list, all from the request's own words:
   direction (`a new tab` says none), and `the same directory` names the
   directory again.
 - A session named by its Kilix pane (`nudge pane 41 with "rebase now"`)
-  is waited for or messaged with the pane and broker copied from
+  is waited for or messaged with the pane, label and broker copied from
   `targets()`, never with a directory. The agent goes beside the pane only
   when it is named next to it (`the codex in pane 9`), never because it was
   named for another call, and an agent waited for or messaged by its pane is
@@ -260,18 +260,18 @@ message mixed), the walk plans as follows:
 - **The session question.** A wait or a message asks "which session" among
   each pane the request names (`targets()`) and each agent it names without
   one. With one choice, it is taken without a question.
-- **Copied, never written.** The pane and its broker are copied from
-  `targets()`.
+- **Copied, never written.** The walk copies the pane number, label and
+  broker together from `targets()`.
 - **The agent beside a pane.** The agent is the one named right before the
   pane (`the Codex agent in pane 9`). Otherwise it is left out.
 - **No directory.** A pane call is never given a directory, so a request that
   names one beside the pane has nothing to put it in and gets no plan.
-- **No plan at all** for:
-  - a sender (`from pane 4, tell pane 9 ...`);
-  - a broker `targets()` cannot copy (not lowercase hex);
-  - one pane with two brokers;
-  - `the same pane` when two are named;
-  - an agent named both with a pane and without one;
+- The walk skips these requests.
+  - a sender (`from pane 4, tell pane 9 ...`)
+  - an incomplete label or invalid broker
+  - one pane with conflicting labels or brokers
+  - `the same pane` when two are named
+  - an agent named both with a pane and without one
   - a Grok session, since `refusal()` holds the agent to Claude or Codex.
 
   Two calls of the same kind on two panes are refused by `refusal()` as
