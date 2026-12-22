@@ -72,7 +72,8 @@ NOT_NAMES = {'directory', 'dir', 'folder', 'repo', 'repository', 'project', 'wor
              'sequence', 'addition', 'once', 'all', 'least', 'first', 'last', 'place', 'one', 'two', 'both',
              'each', 'time', 'the', 'my', 'a', 'an', 'this', 'that', 'our', 'your', 'its', 'new', 'fresh',
              'current', 'same', 'working', 'present', 'of', 'kilix', 'cwd', 'another', 'separate',
-             'different', 'me', 'us', 'page'}
+             'different', 'me', 'us', 'called', 'named', 'model', 'read', 'write', 'read-only', 'write-only',
+             'page', 'pages', 'sandbox', 'sandboxed', 'approval', 'permission', 'preview', 'plan', 'dry-run'}
 # Words the five tools cannot express: a request that uses one is not a plain command.
 NOT_NOW = re.compile(r'\b(?:if|unless|provided|providing|assuming|in\s+case|as\s+long\s+as|when|whenever|once|or|'
                      r'never|later|tomorrow|tonight|should|maybe|how|what|why|which|not|every|each|daily|weekly|'
@@ -449,6 +450,13 @@ _EXISTING = re.compile(
     r"\b(?:in|into|inside|using|within)\s+(?:the|this|that|my|our|its)\s+(?:pane|tab|window)\b"
     r"|\b(?:(?:the|this|that|my|our|its)\s+(?:left|right|top|bottom|upper|lower|other)"
     r"|current|existing|active|focused|same)\s+(?:pane|tab|window)\b", re.I)
+_UNREPRESENTABLE = re.compile(
+    r"\b(?:permissions?|approvals?|(?:read|write)[- ]only|sandbox(?:ed)?|pages?|preview|plan|dry[- ]run"
+    r"|twice|thrice|(?:\d+|two|three|four|five|six|seven|eight|nine|ten)\s+times)\b", re.I)
+_MISSING_VALUE = re.compile(
+    r"\b(?:(?:with|using|on|use)\s+(?:the\s+)?model"
+    r"|(?:in|at|inside|within|under)\s+(?:(?:a|the)\s+)?(?:folder|directory|dir|repo(?:sitory)?|project|workspace)"
+    r"|(?:folder|directory|dir|repo(?:sitory)?|project|workspace|model)\s+(?:named|called))[\s.,:!?]*$", re.I)
 
 
 def possible(request):
@@ -464,6 +472,11 @@ def possible(request):
         return False
     paths, _texts, _models, masked, plain = spans(request)
     if _incomplete_pane(masked):
+        return False
+    # The compact wait is for idle. The five tools cannot carry an
+    # approval condition, a permission mode, a page or a repeat count.
+    # Inspect only words outside copied paths, messages and tasks.
+    if _UNREPRESENTABLE.search(plain) or _MISSING_VALUE.search(plain):
         return False
     # A caller's directory need not be a project root. A new split is
     # never an existing pane. Neither distinction survives a rewrite to

@@ -78,7 +78,11 @@ only the request's own words:
    a condition (`if`, `unless`, `once`, `provided`), a time (`later`,
    `every`, `Monday`, `tonight`), a choice or a negation (`or`, `not`), a
    question (`how`, `what`), or an ending (`quit`, `stop`, `close`). So does a
-   request that stops short (`start codex in`).
+   request that stops short (`start codex in`). Before asking either model,
+   the suggester also checks for missing model or directory names, preview
+   instructions, permission modes, approval conditions, PDF page numbers
+   and repeat counts. A wait for approval cannot become a wait for idle.
+   Quoted messages and explicit paths keep those words as data.
 4. Nothing the request names may be left out: a path, a quoted text, a
    direction, an agent, an application, or the operation its verb asks for
    (`wait`, `tell`, `start`). A directory named twice, or named and then

@@ -419,6 +419,34 @@ def builds(wording, *extra):
 class Suggest(unittest.TestCase):
     MODEL = (COMMAND, YES)
 
+    def test_a_suggestion_cannot_discard_a_qualifier_or_make_up_a_missing_value(self):
+        forbidden = mock.Mock(side_effect=AssertionError("unexpected model call"))
+        for request in ('Please wait for Codex in ./lotus to ask me for permission',
+                        'Hold on until the Codex session here needs approval',
+                        'I want Codex in a sandbox', 'Get Codex started in read-only mode',
+                        'Run Codex here with read only access', 'Launch Codex with no approval checks',
+                        'Open "Field Notes.pdf" on the last page', 'Show page 3 of ./report.pdf',
+                        'Tell Codex "run the checks" twice', 'Send Codex "thanks" 3 times',
+                        'Give me a preview of opening a calculator', 'A plan to launch Codex here',
+                        'Get Codex here with the model', 'Start Codex using model.',
+                        'Wait for Codex in a folder called', 'Start Codex in the project named',
+                        'Get Codex going under the directory'):
+            with self.subTest(request=request):
+                self.assertFalse(suggest.possible(request))
+                self.assertEqual(suggest.plans(request), [])
+                self.assertIsNone(suggest.suggest(request, forbidden, propose=forbidden))
+                self.assertIsNone(suggest.suggest(request, propose=forbidden))
+        forbidden.assert_not_called()
+
+    def test_qualifiers_inside_payloads_and_paths_are_literal(self):
+        for request in ('For pane 4, the word is "preview the plan twice"',
+                        'Put Codex on this: page 9 needs approval',
+                        'Please get Codex going with task "ask for permission 3 times"',
+                        'A new Codex in ./read-only/sandbox, please',
+                        'Bring up Codex in "/my files/preview plan/permission".'):
+            with self.subTest(request=request):
+                self.assertTrue(contract.exact_calls(request) or suggest.possible(request))
+
     def test_a_rewrite_cannot_replace_an_unresolved_launch_scope(self):
         def forbidden(*args):
             self.fail("an unsupported location should not reach either model")
