@@ -71,6 +71,12 @@ exposes these per-source operations. Larger files, compressed sources and
 previously indexed recordings use the persistent index there as well. The
 low-level `needle_logs.sources.read_source` remains a bounded preview helper.
 
+For MCP, call `events` with a limit of 1 to 100. When `has_more` is true,
+repeat the call with `since_cursor` set to the previous `next_cursor`.
+Choose an event and pass its `event_id` to `source` without the session or
+file selector. If you select a session, you can omit `provider` to use the
+recording's provider. An explicit, conflicting provider stops the read.
+
 Raw pane recordings with terminal controls use the pinned
 `kilix-transcript-clean` screen replayer. Replayed lines span the recorded
 snapshot and carry `origin.replay`; they do not have exact single-line byte

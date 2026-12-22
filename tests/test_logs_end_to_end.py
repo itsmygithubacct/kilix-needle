@@ -90,6 +90,21 @@ class LogsEndToEndTests(unittest.TestCase):
             self.assertTrue(any(gap["code"] == "partial_eof" for gap in body["coverage"]["gaps"]))
         factory.assert_not_called()
 
+    def test_reader_errors_name_the_next_step_and_actual_provider(self):
+        for args, detail in (({"operation": "events", "limit": 110}, "since_cursor=next_cursor"),
+                             ({"operation": "source", "session": "1"}, "event_id")):
+            result = cli.read(args)
+            self.assertEqual(result["exit_status"], 2)
+            self.assertIn(detail, result["errors"][0]["message"])
+        server = mcp_server.Server(mock.Mock(side_effect=AssertionError("action runtime")))
+        with mock.patch("needle_logs.resolve.resolve_source", return_value={"provider": "raw"}):
+            reply = server.call_tool("kilix_logs_read", {"session": "7", "provider": "codex"})
+        self.assertTrue(reply["isError"])
+        error, = reply["structuredContent"]["errors"]
+        self.assertEqual(error["code"], "source_mismatch")
+        for word in ("raw", "codex", "Omit provider"):
+            self.assertIn(word, error["message"])
+
     def test_old_cursor_is_invalidated_on_new_snapshot(self):
         first = self.read(limit=1)
         self.assertTrue(first["has_more"])

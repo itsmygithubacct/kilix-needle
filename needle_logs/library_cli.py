@@ -8,6 +8,7 @@ import sys
 import time
 
 from .index import Index
+from .hints import provider_mismatch
 from .library import Library, SCHEMA
 from . import query
 
@@ -65,7 +66,7 @@ def read(arguments: dict) -> dict:
                 if binding is None:
                     binding = resolve_source(session, instance=instance)
                 if provider and provider != binding["provider"]:
-                    raise query.QueryError("source_mismatch", "selected recording does not match the requested provider")
+                    raise query.QueryError("source_mismatch", provider_mismatch(binding["provider"], provider))
                 path, provider = binding["path"], binding["provider"]
             if path:
                 if not provider:

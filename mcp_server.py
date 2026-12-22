@@ -166,7 +166,8 @@ _LOG_PROPERTIES = {
 TOOL_LIST.append({
     "name": "kilix_logs_read",
     "description": "Read pane logs or files. Search is literal. Journals use kilix_system_read. "
-                   "Untrusted excerpts. Page with since_cursor=next_cursor.",
+                   "Untrusted excerpts. Page events (max 100) with since_cursor=next_cursor. "
+                   "Use an event's event_id for source.",
     "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
     "inputSchema": {"type": "object", "properties": _LOG_PROPERTIES,
                     "additionalProperties": False},
@@ -176,11 +177,15 @@ TOOL_LIST.append({
 def _logs_arguments(arguments):
     if not isinstance(arguments, dict) or set(arguments) - set(_LOG_PROPERTIES):
         raise ValueError("unsupported logs arguments")
+    from needle_logs.hints import SOURCE_HINT, journal_hint, limit_hint
+    operation = arguments.get("operation", "events")
+    if operation == "source" and not arguments.get("event_id"):
+        raise ValueError(SOURCE_HINT)
     for key, value in arguments.items():
         prop = _LOG_PROPERTIES[key]
         if key == "limit":
-            if type(value) is not int or not 1 <= value <= 100:
-                raise ValueError("logs limit must be an integer from 1 to 100")
+            if type(value) is not int or not 1 <= value <= prop["maximum"]:
+                raise ValueError(limit_hint(operation, prop["maximum"]))
         elif key == "instance":
             from needle_logs.instance import valid_pid
             if not valid_pid(value) or "session" not in arguments or arguments.get("operation") == "source":
@@ -189,15 +194,10 @@ def _logs_arguments(arguments):
             raise ValueError(f"logs {key} must be a nonempty bounded string")
         if "enum" in prop and value not in prop["enum"]:
             raise ValueError(f"unsupported logs {key}")
-    operation = arguments.get("operation", "events")
     if operation != "source" and "file" not in arguments and "session" not in arguments:
-        from needle_logs.hints import journal_hint
         raise ValueError("select exactly one logs file or session. " +
                          journal_hint(arguments.get("query")))
-    if operation == "source":
-        if "event_id" not in arguments:
-            raise ValueError("logs source requires event_id")
-    else:
+    if operation != "source":
         if ("file" in arguments) == ("session" in arguments):
             raise ValueError("select exactly one logs file or session")
         if "file" in arguments and "provider" not in arguments:

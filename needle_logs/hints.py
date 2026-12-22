@@ -1,5 +1,20 @@
-"""Routing help for journal requests accidentally sent to the logs reader."""
+"""Recovery instructions shared by the log reader and its MCP entry point."""
 import re
+
+
+SOURCE_HINT = ("logs source requires event_id. First call events for the file or session, "
+               "then call source with just the chosen event's event_id.")
+
+
+def limit_hint(operation, maximum):
+    how = ("Narrow the search query for fewer matches." if operation == "search" else
+           "To page events, repeat operation=events with since_cursor=next_cursor from the previous result.")
+    return f"logs limit must be an integer from 1 to {maximum}. Try limit={maximum}. {how}"
+
+
+def provider_mismatch(actual, requested):
+    return (f"The selected recording uses provider {actual!r}. You requested {requested!r}. "
+            "Omit provider to use the recording's provider or select a different session.")
 
 
 def journal_hint(name=None):
