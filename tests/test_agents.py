@@ -939,7 +939,7 @@ class LunaBenchmarkLaunches(unittest.TestCase):
         self.assertEqual(agents.exact_calls("tell codex in /tmp/w1: run the tests"),
                          [{"name": "tell", "arguments": {"session": "codex@/tmp/w1", "text": "run the tests"}}])
 
-    def test_anything_else_still_goes_to_the_model(self):
+    def test_incomplete_or_negated_requests_have_no_exact_calls(self):
         for request in ("don't start codex in /tmp/w1", "bring up the codex session in kilix",
                         "start codex in /tmp/w1 and do not close tab 2"):
             with self.subTest(request=request):

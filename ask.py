@@ -134,6 +134,11 @@ class Jobs:
             record = None
         if record is not None:
             if self.commands is not None and not admits(job, record):
+                # The command session already declined this request above.
+                # Without a grammar reading, admit() rejects every proposal.
+                # Keep the agent job's own reason, including host refusals.
+                if job == "agents" and not self.commands.model_only:
+                    return record
                 return self.commands.run(request, dry_run=dry_run, assume_yes=assume_yes,
                                          confirm=self.confirm)
             return record

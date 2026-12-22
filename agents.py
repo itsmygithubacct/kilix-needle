@@ -1156,16 +1156,23 @@ _LAUNCH_REWRITES = (
 )
 
 
+def grammar_proposal(request: str) -> list | None:
+    """Untrusted calls from the complete reading. Always pass through interpret."""
+    wants = parse(request, None)
+    if not wants:
+        return None
+    return [{"name": w.kind,
+             "arguments": {k: (v.text.strip() if isinstance(v, Payload) else v) for k, v in w.args}}
+            for w in wants]
+
+
 def exact_calls(request: str) -> list | None:
     """The calls this job's own reading of the request states, when the checks
     admit every one: no model is needed for them (route benchmark, gpt-6-luna:
     the tuned model rewrote long directories and every launch was refused)."""
-    wants = parse(request, None)
-    if not wants:
+    calls = grammar_proposal(request)
+    if not calls:
         return None
-    calls = [{"name": w.kind,
-              "arguments": {k: (v.text.strip() if isinstance(v, Payload) else v) for k, v in w.args}}
-             for w in wants]
     results = interpret(request, calls)
     if not results or not all(isinstance(r, Action) for r in results):
         return None

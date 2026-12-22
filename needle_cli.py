@@ -386,6 +386,12 @@ def _hint(job: str, request: str, result: dict) -> str | None:
     return f"accepted forms: {examples}" if examples else None
 
 
+class _Control:
+    # History reads the label. Looking it up on a lazy engine would load a
+    # model even when local input validation already refused the request.
+    label = "control"
+
+
 def _recorded(job: str, engine, request: str, options: Options, run, exact=None,
               check=check_prompt) -> dict:
     """Check the prompt, ask the engine, run its calls, and record the request
@@ -396,10 +402,11 @@ def _recorded(job: str, engine, request: str, options: Options, run, exact=None,
         try:
             request = checked = check(request)
         except ValueError as error:
+            engine = _Control
             result = {"request": request, "status": 1, "note": str(error), "items": []}
             return result
         if exact is not None and (result := exact(request)) is not None:
-            engine = type("Exact", (), {"label": "control"})()   # recorded as the exact route
+            engine = _Control
             return result
         engine.reset()
         calls, unusable = reply_calls(engine.complete(request))
@@ -596,18 +603,22 @@ def run_agents_request(engine, request: str, options: Options,
         message = agents.pane_message(request)
         if message is not None:
             return _perform_agents(request, [message], options, cwd)
-        # A request the agents grammar reads completely needs no model; its
-        # calls are admitted by the same checks (agents.exact_calls).
-        found = agents.exact_calls(request)
-        if found:
-            return run_agents_calls(request, found, options, cwd=cwd)
-        if baseline or agents.subagent_request(request) or agents.pane_directive(request):
+        # interpret re-parses the same text and refuses *every* proposal if
+        # there is no reading. A parsed request whose own calls fail matching
+        # (e.g. a resume title ending in "session") can still use a model.
+        calls = agents.grammar_proposal(request)
+        if calls is None:
             return refused(request)
-        try:
-            check_prompt(request)
-        except ValueError:
-            return refused(request)
-        return None
+        results = agents.interpret(request, calls)
+        if (any(isinstance(r, Refusal) for r in results) and not baseline
+                and not agents.subagent_request(request) and not agents.pane_directive(request)):
+            try:
+                check_prompt(request)
+            except ValueError:
+                pass  # outside the engine's domain, keep the actual matching error
+            else:
+                return None
+        return _perform_agents(request, results, options, cwd)
 
     return _recorded("agents", engine, request, options,
                      lambda request, calls: run_agents_calls(request, calls, options, cwd=cwd),

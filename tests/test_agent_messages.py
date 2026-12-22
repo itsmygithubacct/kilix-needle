@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import support  # noqa: F401
 import agents
@@ -25,7 +25,9 @@ class Messages(unittest.TestCase):
         self.caller = {'caller_pane': 1, 'panes': [
             {'pane_id': 1, 'broker': 'a' * 16, 'cwd': '/caller'}]}
         self.snapshot, self.later, self.sent = [pane()], None, []
-        self.server = mcp_server.Server(lambda *a: self.fail('loaded a model'))
+        loader = Mock(side_effect=AssertionError('loaded a model'))
+        self.addCleanup(loader.assert_not_called)
+        self.server = mcp_server.Server(loader)
         self.addCleanup(self.server.close)
         self.enterContext(patch.object(host, '_run', side_effect=self.run_fake))
 
