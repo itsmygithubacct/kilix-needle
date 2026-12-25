@@ -24,8 +24,10 @@ EXCLUDED = {"kilix-encodec-convert-24khz", "kilix-encodec-convert-48khz", "kilix
 # Catalog apps that arrived with the kilix-content selection vendored for the
 # LFM2 notice record (2026-11-08). Needle has never launched them by name; the
 # vendored catalog before that did not list them. Adding them is a separate
-# launch-table and command-contract change.
-NOT_YET_LAUNCHABLE = {"kilix-find", "kilix-power-controls", "playalong"}
+# launch-table and command-contract change. Scheduled Task, Todo and PuzzLLM
+# arrived the same way with the 0.2.4 selection.
+NOT_YET_LAUNCHABLE = {"kilix-find", "kilix-power-controls", "kilix-scheduled-task",
+                      "kilix-todo", "playalong", "puzzllm"}
 # Every *_AUTO_INSTALL switch in the Kilix tree (a grep, 2026-09-26), written
 # out so a test never checks a list against itself.
 ALL_INSTALL_SWITCHES = {
