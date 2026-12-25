@@ -229,6 +229,19 @@ class Host:
         request=dict(step['request'],operation='operation.status',params={},dry_run=False)
         return self.dispatch(request)
 
+    def _empty_composer(self,step):
+        """Whether a new Codex pane shows its empty composer.
+
+        Codex writes no session log before the first message, so its state
+        stays unknown until then. A delivery preview reads the screen, checks
+        the pane identity and sends nothing; a sign-in, trust or unrecognized
+        screen is refused.
+        """
+        if step['agent']!='codex':return False
+        request=dict(step['request'],operation='agent.deliver',target=step['target'],
+                     params={'text':'ready'},dry_run=True)
+        return self.dispatch(request)['status']=='planned'
+
     def observe(self,step,receipt):
         status=receipt['status']
         if status=='submitted':return {'outcome':'submitted','receipt':receipt}
@@ -256,9 +269,10 @@ class Host:
         except WorkflowError as error:
             return {'outcome':'failed','receipt':receipt,'reason':str(error)}
         activity=pane.get('activity')
-        result={'outcome':'done' if activity in ('idle','working') else 'failed' if activity=='failed' else 'pending',
+        ready=activity in ('idle','working') or activity=='agent' and self._empty_composer(check)
+        result={'outcome':'done' if ready else 'failed' if activity=='failed' else 'pending',
                 'receipt':receipt,'evidence':{'pane':check['target'],'activity':activity,
-                                           'agent_startup_verified':activity in ('idle','working'),
+                                           'agent_startup_verified':ready,
                                            'completion_verified':False}}
         if result['outcome']=='pending':
             result['reason'] = (step['agent'] + ' opened but is not ready. Check the pane for a sign-in '

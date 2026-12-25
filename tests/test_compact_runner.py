@@ -130,6 +130,35 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.run_request()['status'],0)
         self.assertEqual(len(self.mutations()),1)
 
+    def test_new_codex_without_a_session_log_is_ready_at_its_empty_composer(self):
+        self.activity='agent';self.provider='codex'
+        result=self.run_request('start codex here')
+        item=result['items'][0]
+        self.assertEqual((result['status'],item['outcome']),(0,'done'))
+        self.assertTrue(item['evidence']['agent_startup_verified'])
+        self.assertEqual(item['evidence']['activity'],'agent')
+        [check]=[c for c in self.calls if c['operation']=='agent.deliver']
+        self.assertTrue(check['dry_run'])
+        self.assertEqual((check['source'],check['target']),(SOURCE,TARGET))
+        self.assertEqual(len(self.mutations()),1)
+
+    def test_codex_at_a_refused_screen_or_in_another_state_stays_pending(self):
+        self.provider='codex'
+        original=self.dispatch
+        def refuse(request):
+            if request['operation']!='agent.deliver':return original(request)
+            self.calls.append(request)
+            return {'status':'blocked','error':'Codex composer is not visible'}
+        with patch.object(self.host,'dispatch',side_effect=refuse):
+            self.activity='agent'
+            self.assertEqual(self.run_request('start codex here')['items'][0]['outcome'],'pending')
+        checks=[c for c in self.calls if c['operation']=='agent.deliver']
+        self.assertEqual(len(checks),1)
+        self.activity='waiting'
+        self.assertEqual(self.run_request('start codex here')['items'][0]['outcome'],'pending')
+        self.assertEqual(len([c for c in self.calls if c['operation']=='agent.deliver']),1)
+        self.assertEqual(len(self.mutations()),1)
+
     def test_wait_for_a_working_session_still_observes_once(self):
         self.activity='working'
         sleeps=self.clock()
