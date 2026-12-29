@@ -47,6 +47,7 @@ import os
 import sys
 
 import json_request
+import pane_route
 import pty_backend
 import pty_job
 
@@ -235,6 +236,8 @@ def _run(request, held, *, dry_run=False, assume_yes=False, agent=False, confirm
     held["action"] = action
     operation = action["operation"]
     record["operation"] = operation
+    if operation == "pane" and (reason := pane_route.stated()):
+        return _refuse(record, 3, "pane_renumbered", reason, "kilix panes list")
     if operation in ("resolve", "end"):
         import pty_selector_receipt
         record["caller"] = pty_selector_receipt.captured_caller(env)

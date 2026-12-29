@@ -201,7 +201,8 @@ def read(arguments: dict, *, render: bool = False) -> dict:
         return _source_error(code, str(exc), 1 if code in (
             "source_changed", "source_unavailable", "snapshot_unavailable",
             "snapshot_timeout", "snapshot_limit", "caller_context_unverified",
-            "pane_context_unavailable", "instance_unavailable", "ambiguous_instance", "adapter_unavailable") else 2, arguments)
+            "pane_context_unavailable", "pane_renumbered", "instance_unavailable", "ambiguous_instance",
+            "adapter_unavailable") else 2, arguments)
     except (OSError, ImportError, RuntimeError) as exc:
         return _source_error(getattr(exc, "code", "read_error"), str(exc), 1, arguments)
     except Exception as exc:

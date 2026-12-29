@@ -30,6 +30,12 @@ first:
     wait for the claude session in pane 23 to finish
     wait for pane 31 to finish, then tell it "next batch"
 
+Pane numbers start again when Kilix restarts. In a pane that outlived a
+restart, a number without a broker id is refused until you list the panes
+again there with `kilix panes list`. The request `list panes` does the same
+while Kilix has one window; it shows only the window that you are in. When the
+restarted Kilix cannot be found, use a new tab or name the broker id.
+
 A label in parentheses after the number must match the live session title
 exactly, including case. Use a single name of up to 128 ASCII letters,
 digits, dots, underscores or hyphens, starting with a letter or digit.

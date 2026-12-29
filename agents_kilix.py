@@ -39,6 +39,7 @@ import uuid
 
 import agents
 import kilix
+import pane_route
 
 HERE = ("here", "this repo", "this directory", "the current folder", "this folder",
         "the current directory", "this project")
@@ -75,7 +76,8 @@ class AgentsError(RuntimeError):
 def _run(argv: list[str], timeout: float = 30) -> str:
     try:
         done = subprocess.run([kilix.KILIX, *argv], capture_output=True, text=True,
-                              timeout=timeout, check=False)
+                              timeout=timeout, check=False,
+                              env=pane_route.unseen() if argv[:2] == ["panes", "list"] else None)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise AgentsError(f"kilix {argv[0]} failed: {error}") from error
     if done.returncode != 0:
@@ -518,9 +520,13 @@ def find_pane(pane: str, *, agent: str | None = None, broker: str | None = None,
     shell, an editor, a tmux client or anything else is refused here, before
     anything is typed. The caller still checks the state it may send in and
     binds the broker it observed, as for a session found by directory.
+    After a Kilix restart the number alone may be an old one, and is refused
+    until the panes were listed again; a named broker shows which pane is meant.
     """
     if not isinstance(pane, str) or not re.fullmatch(r"[1-9][0-9]{0,8}", pane):
         raise AgentsError(f"{pane!r} is not a Kilix pane number")
+    if broker is None and (reason := pane_route.stated()):
+        raise AgentsError(reason)
     number = int(pane)
     if caller_pane is None:
         caller_pane = caller_info()[0]

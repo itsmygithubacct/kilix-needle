@@ -15,6 +15,8 @@ import subprocess
 import sys
 import time
 
+import pane_route
+
 from .instance import listening_instances, valid_pid
 
 
@@ -58,7 +60,8 @@ def snapshot(instance: int | None = None) -> dict:
     buffers = {"out": bytearray(), "err": bytearray()}
     try:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   stdin=subprocess.DEVNULL, start_new_session=True)
+                                   stdin=subprocess.DEVNULL, start_new_session=True,
+                                   env=pane_route.unseen())
     except OSError as error:
         raise ResolveError("snapshot_unavailable", "cannot start the Kilix pane reader") from error
     deadline = time.monotonic() + 10
@@ -417,7 +420,8 @@ def _session_source(selector: str) -> dict | None:
                                    "resolution": "session_id"})
 
 
-def resolve_source(selector: str, *, tree: dict | None = None, instance: int | None = None) -> dict:
+def resolve_source(selector: str, *, tree: dict | None = None, instance: int | None = None,
+                   stated: bool = True) -> dict:
     # A full session ID is resolved from the provider's own folders first, so
     # it needs no pane listing and no verified caller.
     if instance is None:
@@ -425,7 +429,13 @@ def resolve_source(selector: str, *, tree: dict | None = None, instance: int | N
         if direct is not None:
             return direct
     if tree is None:
+        named = instance is not None
         tree, instance = _live_snapshot(instance)
+        # A pane number from before a Kilix restart may name another pane now.
+        # Asked last: an unverified caller must still learn to name an instance.
+        if not named and stated and isinstance(selector, str) and selector.strip().isdecimal() and (
+                reason := pane_route.stated()):
+            raise ResolveError("pane_renumbered", reason)
     pane = _pick(selector, tree)
     coding = _session(pane)
     provider = str(coding.get("provider") or "")
@@ -473,7 +483,7 @@ def check_binding(binding: dict) -> None:
     if binding.get("resolution") == "session_id":
         current = _session_source(str(binding["expected_session_id"])) or {}
     else:
-        current = resolve_source(str(binding["pane_id"]), instance=binding.get("instance"))
+        current = resolve_source(str(binding["pane_id"]), instance=binding.get("instance"), stated=False)
     keys = ("path", "provider", "expected_broker_id", "expected_session_id",
             "root", "root_device", "root_inode", "relative_path", "source_device", "source_inode",
             "instance", "instance_start")

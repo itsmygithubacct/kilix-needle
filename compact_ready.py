@@ -11,6 +11,7 @@ import subprocess
 
 import apps_kilix
 import kilix
+import pane_route
 
 
 def app_location(app):
@@ -38,6 +39,7 @@ except Exception:
 
 
 def observe(step,identity):
+    pane_route.refresh()            # the broker session below proves the pane
     tree=json.loads(kilix._run(['ls']))
     pane=next((w for os_window in tree for tab in os_window.get('tabs',[]) for w in tab.get('windows',[])
                if w.get('id')==identity['pane_id']),None)

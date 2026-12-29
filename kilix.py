@@ -24,6 +24,7 @@ import subprocess
 import time
 
 from actions import Action
+import pane_route
 
 KILIX = os.environ.get("KILIX_NEEDLE_KILIX", "kilix")
 MAX_TYPED = 1024
@@ -120,6 +121,8 @@ def _run(argv: list[str], data: bytes | None = None) -> str:
         raise KilixError(f"kilix @ {argv[0]} failed: {error}") from error
     if done.returncode != 0:
         detail = done.stderr.decode("utf-8", "replace").strip() or f"status {done.returncode}"
+        if reason := pane_route.refused():
+            detail = f"the terminal of this pane has exited: {reason}"
         raise KilixError(f"kilix @ {argv[0]}: {detail}")
     return done.stdout.decode("utf-8", "replace")
 
@@ -169,6 +172,7 @@ def _mutation_baseline(tree: "Tree", kind: str, target: dict, args: dict) -> dic
 
 
 def snapshot(*, under_overlay: bool = False) -> "Tree":
+    pane_route.refresh()    # here only: a planned step names panes of its own list
     try:
         data = json.loads(_run(["ls"]))
     except ValueError as error:
@@ -217,6 +221,7 @@ class Tree:
                     if (own and str(window.get("id")) == own) or \
                             (not own and window.get("pid") in ancestry):
                         os_window, own_tab, own_pane = candidate, tab, window
+        self.os_windows = len(data)
         self.caller = own_pane
         self.fuzzy = False
         self.elsewhere = False
@@ -417,6 +422,12 @@ def _program_argv(program: str) -> list[str]:
 def resolve(action: Action, tree: Tree, *, title_only: bool = False) -> Step:
     """Bind an admitted action to concrete ids and the argv that performs it."""
     import dataclasses
+    pane, tab = (str(action.args.get(key, "")) for key in ("pane", "tab"))
+    # "tab 3" is a place in the tab bar, which a person sees; closing it is final.
+    if (any(re.fullmatch(r"(?:id|pane):[0-9]+", name) for name in (pane, tab))
+            or action.kind == "close_tab" and tab.isdecimal()) and (
+                reason := pane_route.renumbered()):
+        raise KilixError(reason)
     tree.fuzzy = tree.elsewhere = False
     step = _resolve(action, tree, title_only=title_only)
     return dataclasses.replace(step, fuzzy=tree.fuzzy, elsewhere=tree.elsewhere)

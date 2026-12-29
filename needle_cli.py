@@ -46,6 +46,7 @@ from actions import LEGACY_TOOLS, Action, Refusal, interpret, plain
 import app_controls
 import ask_policy
 import pane_inventory
+import pane_route
 import asset
 import history
 import jobs
@@ -221,9 +222,14 @@ def run_request(engine: Engine, request: str, options: Options,
                     return {"request": request, "status": 1, "items": [item]}
             try:
                 tree = kilix.snapshot(under_overlay=options.under_overlay)
+                if any(isinstance(t, int) for t in query.targets) and (
+                        reason := pane_route.renumbered()):
+                    raise kilix.KilixError(reason)
                 items = pane_inventory.items(query, tree)
             except kilix.KilixError as error:
                 return {"request": request, "status": 1, "items": [], "note": str(error)}
+            if "panes" in query.unit and not query.targets and tree.os_windows == 1:
+                pane_route.listed()
             return {"request": request, "status": 0, "note": "", "items": items}
         # "help" sent as a request answers with the jobs, not a refused open_tab.
         if re.fullmatch(r"\s*(?:(?:show|print|get)\s+(?:me\s+)?(?:the\s+)?)?(?:help|usage|--help|-h)"

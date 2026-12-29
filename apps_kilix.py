@@ -24,6 +24,7 @@ import subprocess
 
 import apps
 import kilix
+import pane_route
 
 _HOST_ARGV = {"launcher": ["launcher"], "temps": ["temps"], "memory": ["memory"],
               "mixer": ["volume"], "transcripts": ["transcript", "list"]}
@@ -179,6 +180,7 @@ def resolve(action: apps.Action) -> Step:
 
 def perform(step: Step, *, install: bool = False) -> None:
     if step.tab is not None:
+        pane_route.refresh()
         kilix._run(list(step.install_tab if install and step.install_tab else step.tab))
         return
     try:
