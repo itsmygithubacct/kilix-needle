@@ -113,10 +113,10 @@ def _target() -> list[str]:
     raise KilixError("not running inside Kilix: no KITTY_LISTEN_ON and no Kilix ancestor")
 
 
-def _run(argv: list[str], data: bytes | None = None) -> str:
+def _run(argv: list[str], data: bytes | None = None, environment: dict | None = None) -> str:
     try:
         done = subprocess.run([KILIX, "@", *_target(), *argv], input=data, capture_output=True,
-                              timeout=15, check=False)
+                              timeout=15, check=False, env=environment)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise KilixError(f"kilix @ {argv[0]} failed: {error}") from error
     if done.returncode != 0:
@@ -171,13 +171,15 @@ def _mutation_baseline(tree: "Tree", kind: str, target: dict, args: dict) -> dic
     return value
 
 
-def snapshot(*, under_overlay: bool = False) -> "Tree":
+def snapshot(*, under_overlay: bool = False, listing: bool = False) -> "Tree":
+    """The panes now; with ``listing``, for a list and nothing else."""
     pane_route.refresh()    # here only: a planned step names panes of its own list
+    environment = pane_route.listing() if listing else {}
     try:
-        data = json.loads(_run(["ls"]))
+        data = json.loads(_run(["ls"], environment=environment or None))
     except ValueError as error:
         raise KilixError("kilix @ ls returned malformed JSON") from error
-    return Tree(data, under_overlay=under_overlay)
+    return Tree(data, under_overlay=under_overlay, anonymous=bool(environment))
 
 
 def _program(window: dict) -> str:
@@ -204,7 +206,7 @@ def _describe_pane(window: dict) -> str:
 class Tree:
     """One `kilix @ ls` snapshot, focused on the OS window being used."""
 
-    def __init__(self, data, *, under_overlay: bool = False):
+    def __init__(self, data, *, under_overlay: bool = False, anonymous: bool = False):
         if not isinstance(data, list) or not data:
             raise KilixError("kilix reported no windows")
         # "This pane" is the pane kilix-needle was started from, not whichever
@@ -212,8 +214,9 @@ class Tree:
         # focused pane is someone else's session. Without KITTY_WINDOW_ID (a
         # harness may strip it) the pane is the window whose process is one of
         # ours; that match is exact, so an unrelated window is never chosen.
-        own = os.environ.get("KITTY_WINDOW_ID", "")
-        ancestry = set(_ancestors()) if not own else set()
+        # An anonymous list was read for a caller whose pane is not known.
+        own = "" if anonymous else os.environ.get("KITTY_WINDOW_ID", "")
+        ancestry = set(_ancestors()) if not own and not anonymous else set()
         os_window = own_tab = own_pane = None
         for candidate in data:
             for tab in candidate.get("tabs") or []:

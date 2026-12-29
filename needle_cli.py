@@ -221,14 +221,15 @@ def run_request(engine: Engine, request: str, options: Options,
                     item.update(outcome="skipped", reason="declined")
                     return {"request": request, "status": 1, "items": [item]}
             try:
-                tree = kilix.snapshot(under_overlay=options.under_overlay)
+                tree = kilix.snapshot(under_overlay=options.under_overlay, listing=not query.targets)
                 if any(isinstance(t, int) for t in query.targets) and (
                         reason := pane_route.renumbered()):
                     raise kilix.KilixError(reason)
                 items = pane_inventory.items(query, tree)
             except kilix.KilixError as error:
                 return {"request": request, "status": 1, "items": [], "note": str(error)}
-            if "panes" in query.unit and not query.targets and tree.os_windows == 1:
+            if ("panes" in query.unit and not query.targets and tree.os_windows == 1
+                    and not pane_route.refused()):
                 pane_route.listed()
             return {"request": request, "status": 0, "note": "", "items": items}
         # "help" sent as a request answers with the jobs, not a refused open_tab.

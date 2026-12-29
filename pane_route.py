@@ -14,6 +14,8 @@ from __future__ import annotations
 import functools
 import importlib.util
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 PACKAGED = Path("/usr/share/kilix-tui-utils/src/kilix_tui/frontend_route.py")
@@ -59,6 +61,33 @@ def stated() -> str:
 def unseen() -> dict:
     """The environment for a pane list that the caller does not get to see."""
     return {**os.environ, "KILIX_PANES_UNSEEN": "1"}
+
+
+def listing() -> dict:
+    """The environment to list panes in when only the terminal is known, or {}.
+
+    A shared Codex server runs this process for a pane that nobody can name.
+    Kilix then gives the terminal that holds every open Codex pane and leaves
+    the pane number out, so nothing in the list is "this pane". For a list the
+    caller sees, never for a step that changes something.
+    """
+    toolkit = _toolkit()
+    if toolkit is None or not toolkit.refused() or (helper := toolkit._helper()) is None:
+        return {}
+    try:
+        done = subprocess.run([sys.executable, "-I", "-B", str(helper), "--listing"],
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=5, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    values = dict(line.split("=", 1) for line in done.stdout.splitlines() if "=" in line)
+    names = [name for name in toolkit.ROUTE if name != "KITTY_WINDOW_ID"]
+    if done.returncode or set(values) != set(names) or not all(values.values()):
+        return {}
+    environment = {**os.environ, **values}
+    for name in ("KITTY_WINDOW_ID", "KITTY_PTY_BROKER_SESSION", "KILIX_RC_PASSWORD"):
+        environment.pop(name, None)
+    return environment
 
 
 def refused() -> str:

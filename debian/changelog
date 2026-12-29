@@ -4,6 +4,8 @@ kilix-needle (0.20261116+packaging16) UNRELEASED; urgency=medium
     requests reach the new terminal and "this pane" is the right one.
   * Refuse a pane or tab number in a request, a message or a log read after a
     restart, until the panes were listed again. A named broker is enough.
+  * List panes and tabs for a Codex session on a shared server that outlived a
+    restart of Kilix. Anything else there is still refused.
 
  -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Tue, 29 Dec 2026 00:41:31 +0000
 

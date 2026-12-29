@@ -196,6 +196,45 @@ class RestoredPane(unittest.TestCase):
                 kilix._run(["get-text"])
         self.assertEqual(os.environ["KITTY_WINDOW_ID"], "200")
 
+    def shared_server(self, listing):
+        """Kilix refuses the pane and answers --listing with ``listing``."""
+        self.helper("import sys\nif sys.argv[1:] == ['--listing']:\n    print(" + repr(listing) + ")\n"
+                    "else:\n    print('shared Codex app-server', file=sys.stderr)\n    sys.exit(3)")
+
+    def test_a_shared_codex_server_lists_panes_and_does_nothing_else(self):
+        terminal = [pair for pair in zip(ROUTE, NEW) if pair[0] != "KITTY_WINDOW_ID"]
+        self.shared_server("\n".join(map("=".join, terminal)))
+        with FakeKilix(desktop()) as fake:
+            # What the list request is given, and that it names no pane.
+            real, given = subprocess.run, []
+            def run(argv, **options):
+                if argv[-1] == "ls":
+                    given.append(options["env"])
+                return real(argv, **options)
+            with mock.patch.object(kilix.subprocess, "run", side_effect=run):
+                for request in ("list panes", "list tabs", "list panes and tabs"):
+                    record = needle_cli.run_request(None, request, needle_cli.Options())
+                    self.assertEqual(record["status"], 0, record)
+                    self.assertTrue(record["items"])
+            for environment in given:
+                self.assertEqual([(n, environment.get(n)) for n in ROUTE if n != "KITTY_WINDOW_ID"], terminal)
+                self.assertNotIn("KITTY_WINDOW_ID", environment)
+                self.assertNotIn("KITTY_PTY_BROKER_SESSION", environment)
+            self.assertIsNone(kilix.snapshot(listing=True).caller)
+            self.assertFalse((self.home / "kilix-pane-numbers").exists())
+            for request in ("show pane 200", "close pane 200", "go to pane 200"):
+                record = needle_cli.run_request(None, request, needle_cli.Options(assume_yes=True))
+                self.assertEqual(record["status"], 1, record)
+            self.assertEqual(fake.calls(), [])
+        self.assertEqual({n: os.environ.get(n) for n in self.old}, self.old)
+
+    def test_an_answer_that_names_a_pane_is_not_a_list_route(self):
+        for answer in ("\n".join(map("=".join, zip(ROUTE, NEW))), "KITTY_PID=20", ""):
+            with self.subTest(answer=answer):
+                self.shared_server(answer)
+                pane_route.refresh()
+                self.assertEqual(pane_route.listing(), {})
+
     def test_a_running_terminal_is_left_alone(self):
         self.helper("raise SystemExit('started')")
         with mock.patch.object(pane_route._toolkit(), "_running", return_value=True):
