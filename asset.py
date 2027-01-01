@@ -25,6 +25,8 @@ import stat
 import sys
 
 ASSET_ID = "needle2"
+PANES_ID = "needle2-kilix-panes"
+PANES_SHA256 = "9a0b735e0eb0a976fb767343ddb0b1f78f0614c58bc318e5f24b961fefbab95f"
 ENGINE_MEMBER = "needle"
 # Cactus-Compute/needle2 at 32e9e3a93b205f786929697446ae669cf0a84579,
 # linux-x86_64/needle. The catalog manifest carries the same pair; this copy
@@ -47,6 +49,10 @@ def content_src() -> Path:
 
 class AssetError(RuntimeError):
     """The engine is not installed, not covered, or not the verified bytes."""
+
+
+class AssetUnavailable(AssetError):
+    """An optional asset is absent or has no licence receipt."""
 
 
 class EngineImage:
@@ -162,6 +168,7 @@ def _content():
 def _install_command(asset_id: str) -> str:
     # `kilix models` is not a command on every Kilix; name the one that is here.
     return {ASSET_ID: "kilix-needle install",
+            PANES_ID: "kilix-needle install --panes",
             RUNTIME_ID: "kilix-needle install --runtime",
             "needle3-kilix-commands": "kilix-needle install --commands needle3",
             "lfm3-kilix-commands": "kilix-needle install --commands lfm3",
@@ -194,17 +201,17 @@ def _installed_spec(asset_id: str, root: str | None):
     try:
         spec = catalog.require_asset(asset_id)
     except content.CatalogError as error:
-        raise AssetError(f"the pinned Content catalog has no {asset_id} asset") from error
+        raise AssetUnavailable(f"the pinned Content catalog has no {asset_id} asset") from error
     records = lic.load_determined_records()
     store = lic.ReceiptStore.shared()
     try:
         if first_use.needs_agreement(spec, records=records, store=store):
-            raise AssetError(_not_covered(asset_id, spec, install_hint))
+            raise AssetUnavailable(_not_covered(asset_id, spec, install_hint))
     except lic.LicenseError as error:
         raise AssetError(f"the licence receipt could not be checked: {error}") from error
     destination = content.Installer(content_root(root)).asset_destination(spec)
     if os.path.islink(destination) or not os.path.isdir(destination):
-        raise AssetError(f"{asset_id} is not installed; {install_hint}")
+        raise AssetUnavailable(f"{asset_id} is not installed; {install_hint}")
     return spec, destination
 
 
@@ -220,9 +227,14 @@ def installed_member(asset_id: str, member: str, root: str | None = None) -> Eng
 def installed_asset_dir(asset_id: str, root: str | None = None) -> str:
     """The directory of an installed, covered asset, every manifest file verified."""
     spec, destination = _installed_spec(asset_id, root)
+    verify_installed_files(spec, destination)
+    return destination
+
+
+def verify_installed_files(spec, destination: str) -> None:
+    """Verify a covered directory before treating it as an existing install."""
     for item in spec.files:
         load_verified(os.path.join(destination, item.path), item.sha256, item.bytes).close()
-    return destination
 
 
 _WHEEL_LIBRARY = "needle/libneedle.so"

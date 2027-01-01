@@ -65,16 +65,22 @@ dependencies. Fine-tuning, which is optional, builds its own environment.
 
 ```sh
 git submodule update --init
-kilix-needle install              # licence screen, typed agreement, download
+kilix-needle install              # stock, runtime and tuned panes model
 kilix-needle setup --dry-run      # see what setup would change
 kilix-needle setup                # command, alias, hotkey, agent-harness tools
 ```
 
-On first use at a terminal, a missing engine leads into `install`. It shows
-kilix-content's licence screen for `needle2` and takes the typed agreement
-`accept needle2 from Cactus Compute, Inc.`. No flag answers it. `--from DIR`
-installs from bytes you already hold, with no network. After installing,
-kilix-needle offers to fine-tune (see below).
+`install` shows each missing asset's licence separately. Each one needs
+its own typed agreement before download. `--from DIR` reads supplied files
+offline. Use `install --stock` for just the stock engine or `install --panes`
+to add the runtime and the [qat-9 panes model](https://github.com/itsmygithubacct/kilix-needle/releases/tag/needle2-kilix-panes-20270101-v9).
+First use at a terminal can also offer to install the stock engine.
+
+Panes use the grammar first. When they need a model, a personal selection
+takes priority. Otherwise they use qat-9 when both assets are installed and
+covered, with stock as the fallback. `kilix-needle tune --deselect` keeps
+panes on stock. `kilix-needle tune --default` restores automatic selection.
+See [the engine guide](docs/engine-and-tuning.md) for details.
 
 `setup` links `~/.local/bin/kilix-needle`, adds `alias kn=kilix-needle`, binds
 `ctrl+alt+space` to kilix-needle as an overlay that acts on the pane beneath it,
@@ -389,9 +395,10 @@ private request history that `KILIX_NEEDLE_HISTORY=0` turns off.
   <img alt="Benchmark chart: stock Needle 2 against kilix-needle's tuned model. Exact on the held-out set: 63% stock with ten tools, 50% stock with five, 79% tuned. Median time per request about 1,055 ms stock against 287 ms tuned." src="docs/bench-light.svg">
 </picture>
 
-The chart is generated from [docs/bench.json](docs/bench.json) by
-`tools/bench_chart.py`; [docs/engine-and-tuning.md](docs/engine-and-tuning.md)
-explains the numbers.
+The chart shows the earlier run 6. On a separate replay of 182 pane requests,
+qat-9 answered 90 exactly with no unsafe actions. Stock answered 55 exactly with
+one unsafe action. The [measurement notes](docs/engine-and-tuning.md) describe
+both sets. `tools/bench_chart.py` generates the chart from [docs/bench.json](docs/bench.json).
 
 ## Documentation
 

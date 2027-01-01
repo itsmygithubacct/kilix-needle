@@ -109,6 +109,8 @@ def _model_status() -> tuple[list[dict], bool]:
             for job in ("panes", "agents"):
                 if job not in jobs:
                     continue
+                if job == "panes" and jobs[job] == {"model": "stock"}:
+                    continue
                 library = os.environ.get("KILIX_NEEDLE_LIBRARY")
                 runtime = runtime or not bool(library)
                 row = {"kind": "selection", "job": job, "state": "ready", "error": None}

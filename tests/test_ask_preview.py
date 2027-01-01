@@ -126,7 +126,7 @@ class Preview(unittest.TestCase):
         import asset
         args = argparse.Namespace(root=None)
         engine = needle_cli.LazyRuntime(lambda: needle_cli.open_runtime(args, may_install=True))
-        with patch('tuning.selected', return_value=None), patch('sys.stdin.isatty', return_value=True), \
+        with patch('tuning.preference', return_value=None), patch('sys.stdin.isatty', return_value=True), \
                 patch('sys.stdout.isatty', return_value=True), patch('asset.install') as install, \
                 patch('asset.from_installed', side_effect=asset.AssetError('is not installed')):
             with self.assertRaises(asset.AssetError):

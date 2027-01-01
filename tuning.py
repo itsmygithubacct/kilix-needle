@@ -1,7 +1,7 @@
 """Fine-tune Needle 2 from kilix-ml's kilix_panes domain pack, the tuning library.
 
     kilix-needle tune [--base-dir DIR] [--library FILE] [--steps-only] [--background]
-    kilix-needle tune --status | --select RUN_DIR | --deselect
+    kilix-needle tune --status | --select RUN_DIR | --deselect | --default
 
 A run works in its own directory and leaves a marker after each stage, so an
 interrupted run resumes where it stopped:
@@ -624,7 +624,7 @@ def _read_selections() -> dict:
         text = SELECTION.read_text(encoding="utf-8")
     except FileNotFoundError:
         return {}
-    except OSError as error:
+    except (OSError, UnicodeError) as error:
         raise TuneError(f"cannot read {SELECTION}: {error}") from error
     try:
         data = json.loads(text)
@@ -639,15 +639,32 @@ def _read_selections() -> dict:
                     "it was left as it is")
 
 
-def _selections() -> dict:
-    """Usable selections, for answering requests: an unreadable file means the
-    base models, as before jobs."""
+RELEASED_PANES = "qat-9"
+
+
+def preference(job: str = jobs.DEFAULT) -> dict | str | None:
+    """Resolve one snapshot to a personal run, the panes release, or stock.
+
+    Only a missing panes entry enables the release. Preserve the stock
+    fallback for an explicit opt-out and for damaged or unknown settings.
+    """
+    jobs.get(job)
     try:
         stored = _read_selections()
     except TuneError:
-        return {}
-    return {job: entry for job, entry in stored.items()
-            if isinstance(entry, dict) and "weights" in entry}
+        return None
+    if job == "panes" and job not in stored:
+        return RELEASED_PANES
+    entry = stored.get(job)
+    if isinstance(entry, dict) and isinstance(entry.get("weights"), str):
+        return entry
+    return None
+
+
+def selected(job: str = jobs.DEFAULT) -> dict | None:
+    """The personal run, if any. Defaults are never written as selections."""
+    choice = preference(job)
+    return choice if isinstance(choice, dict) else None
 
 
 def _update_selections(change) -> None:
@@ -686,12 +703,19 @@ def select(run_root: Path, cact_sha: str, job: str = jobs.DEFAULT) -> None:
     _update_selections(lambda stored: stored.__setitem__(job, entry))
 
 
-def deselect(job: str = jobs.DEFAULT) -> None:
-    """Back to the base model for this job only."""
+def use_default(job: str = jobs.DEFAULT) -> None:
+    """Remove this job's override, leaving other jobs alone."""
     jobs.get(job)
-    if not SELECTION.exists():
-        return   # nothing selected: nothing to write, no directory to make
-    _update_selections(lambda stored: stored.pop(job, None))
+    if SELECTION.exists():
+        _update_selections(lambda stored: stored.pop(job, None))
+
+
+def deselect(job: str = jobs.DEFAULT) -> None:
+    """Choose stock even when the packaged panes model is available."""
+    if job == "panes":
+        _update_selections(lambda stored: stored.__setitem__(job, {"model": "stock"}))
+    else:
+        use_default(job)
 
 
 def runs_dir(job: str = jobs.DEFAULT) -> Path:
@@ -817,6 +841,34 @@ def select_run(source: Path, job: str = jobs.DEFAULT) -> Path:
     return target
 
 
+def tuned_images(choice: dict | str, root: str | None = None):
+    """Open the verified weights and library shared by requests and status."""
+    import asset
+    if choice == RELEASED_PANES:
+        weights = asset.installed_member(asset.PANES_ID, "tuned.cact", root)
+        try:
+            if weights.sha256 != asset.PANES_SHA256:
+                raise asset.AssetError("the installed weights do not match qat-9")
+            # The distributed model requires its own covered runtime. The
+            # development library override only applies to personal runs.
+            library = asset.installed_library(root)
+        except BaseException:
+            weights.close()
+            raise
+        return library, weights, "tuned " + RELEASED_PANES
+
+    development = os.environ.get("KILIX_NEEDLE_LIBRARY")
+    library = (asset.library_from_file(development) if development
+               else asset.installed_library(root))
+    try:
+        path = choice["weights"]
+        weights = asset.load_verified(path, choice["sha256"], os.path.getsize(path))
+    except BaseException:
+        library.close()
+        raise
+    return library, weights, f"tuned {choice.get('run', '')}".strip()
+
+
 def in_use(job: str = jobs.DEFAULT) -> str:
     """What answers requests now: whatever starts the way a request starts it.
 
@@ -838,36 +890,30 @@ def in_use(job: str = jobs.DEFAULT) -> str:
     if job == "apps" and not os.environ.get("KILIX_NEEDLE_ENGINE"):
         return "grammar"            # needle_cli.open_runtime: apps.propose, no model
     tools = job_schema(job)[1] if job_schema(job) is not None else toolset.TOOLS
-    choice = selected(job)
+    # Keep the benchmark path for other jobs. Panes honour an explicit
+    # standalone engine before considering either source of tuned weights.
+    explicit = os.environ.get("KILIX_NEEDLE_ENGINE") if job == "panes" else None
+    choice = None if explicit else preference(job)
+    fallback = ""
     if choice is not None:
         try:
-            development = os.environ.get("KILIX_NEEDLE_LIBRARY")
-            with (asset.library_from_file(development) if development
-                  else asset.installed_library()) as library, \
-                    asset.load_verified(choice["weights"], choice["sha256"],
-                                        os.path.getsize(choice["weights"])) as weights, \
-                    LibEngine(library, tools, weights):
+            library, weights, label = tuned_images(choice)
+            with library, weights, LibEngine(library, tools, weights):
                 pass
-            return f"tuned {choice.get('run', '')}".strip()
+            return label
         except LibEngineError as error:
-            # as a request does: rejected weights are refused, never replaced
             return f"none (the runtime rejected the selected weights: {error})"
-        except (asset.AssetError, OSError, KeyError) as error:
-            fallback = f" (the selected tuned model is unavailable: {error})"
-        else:
-            fallback = ""
-    else:
-        fallback = ""
+        except (asset.AssetError, OSError, KeyError, ValueError) as error:
+            if choice != RELEASED_PANES:
+                fallback = f" (the selected tuned model is unavailable: {error})"
+            elif not isinstance(error, asset.AssetUnavailable):
+                fallback = f" ({RELEASED_PANES} unavailable: {error})"
     try:
-        with asset.from_installed():
+        with (asset.from_file(explicit) if explicit else asset.from_installed()):
             pass
     except asset.AssetError as error:
         return f"none ({error})"
     return "base" + fallback
-
-
-def selected(job: str = jobs.DEFAULT) -> dict | None:
-    return _selections().get(jobs.get(job).name)
 
 
 def tune(base_dir: Path | None, library_file: str | None, run_name: str | None,
@@ -927,10 +973,13 @@ def main(argv: list[str]) -> int:
                         help="the job whose model --select and --deselect change "
                              f"(default {jobs.DEFAULT})")
     parser.add_argument("--status", action="store_true")
-    parser.add_argument("--select", metavar="RUN_DIR", type=Path,
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--select", metavar="RUN_DIR", type=Path,
                         help="use a run tuned elsewhere whose gate report passed")
-    parser.add_argument("--deselect", action="store_true",
-                        help="go back to the base model")
+    selection.add_argument("--deselect", action="store_true",
+                           help="keep using the stock model, including after an upgrade")
+    selection.add_argument("--default", action="store_true",
+                           help="restore this job's default (qat-9 for panes when installed)")
     args = parser.parse_args(argv)
     if args.status:
         # "in_use" is what answers; "selected" may be unavailable (review KN-07).
@@ -962,13 +1011,17 @@ def main(argv: list[str]) -> int:
             return 1
         print(f"kilix-needle: the tuned model {target.name} is now used for {args.job}")
         return 0
-    if args.deselect:
+    if args.deselect or args.default:
         try:
-            deselect(args.job)
+            if args.default:
+                use_default(args.job)
+            else:
+                deselect(args.job)
         except TuneError as error:
             print(f"kilix-needle tune: {error}", file=sys.stderr)
             return 1
-        print(f"kilix-needle: the base model is used for {args.job}")
+        model = "default" if args.default else "base"
+        print(f"kilix-needle: the {model} model is used for {args.job}")
         return 0
     if args.background:
         # Refused here, not in the detached child (review R11).

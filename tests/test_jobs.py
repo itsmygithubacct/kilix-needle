@@ -56,6 +56,8 @@ class Selection(unittest.TestCase):
         self.assertEqual(tuning.selected("panes"), legacy)
         self.assertIsNone(tuning.selected("apps"))
         tuning.deselect("panes")
+        self.assertEqual(self.stored()["jobs"], {"panes": {"model": "stock"}})
+        tuning.use_default("panes")
         self.assertFalse((self.home / "model.json").exists())
 
     def test_an_unknown_job_is_refused(self):
@@ -98,7 +100,7 @@ class Selection(unittest.TestCase):
 
     def test_the_runtime_asks_for_its_own_jobs_model(self):
         args = type("A", (), {"engine": None, "root": None})()
-        with mock.patch.object(tuning, "selected", return_value=None) as chosen, \
+        with mock.patch.object(tuning, "preference", return_value=None) as chosen, \
                 mock.patch.object(needle_cli, "_image", return_value=mock.Mock()):
             needle_cli.open_runtime(args, job="agents")
             chosen.assert_called_once_with("agents")
@@ -203,7 +205,7 @@ class ReviewR11(unittest.TestCase):
         self.assertEqual(tuning.selected("apps")["run"], "apps-149")
 
     def test_in_use_and_status_ask_about_each_job(self):                   # R11-M7, R11-M8
-        with mock.patch.object(tuning, "selected", return_value=None) as chosen, \
+        with mock.patch.object(tuning, "preference", return_value=None) as chosen, \
                 mock.patch("asset.from_installed", return_value=mock.MagicMock()):
             tuning.in_use("agents")
         chosen.assert_called_with("agents")

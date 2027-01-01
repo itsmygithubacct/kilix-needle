@@ -1,3 +1,12 @@
+kilix-needle (0.20261116+packaging19) UNRELEASED; urgency=medium
+
+  * Use the verified qat-9 model for panes after the grammar when no
+    personal model is selected. Keep stock available as a fallback.
+  * Install each asset through its own licence screen. Remember a choice
+    of stock across restarts and add tune --default to clear the choice.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 01 Jan 2027 15:12:06 +0000
+
 kilix-needle (0.20261116+packaging18) UNRELEASED; urgency=medium
 
   * Add kilix-needle admin for services, processes, packages and updates.

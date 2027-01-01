@@ -30,7 +30,7 @@ The checks decide; a proposer that invents a call gets it refused.
 
 | Job | Proposer in use | Why |
 | --- | --- | --- |
-| `panes` | Inventory and exact pane grammar first. The dedicated job can fall back to a local model. | An exact reading avoids inference and preserves the target. Model-only proposals need human review. |
+| `panes` | Inventory and exact pane grammar first, then a personal selection or qat-9 when available, otherwise stock. | An exact reading avoids inference and preserves the target. Model-only proposals need human review. |
 | `apps` | no model: `apps.propose` offers every call the checks can read, and the exact controls come first | Every argument is from a closed list, so the checks can read all of it and no model can beat them (held-out v4: grammar 111/146, tuned model 93) |
 | `agents` | Exact calls first. Every proposal must match the checked clauses. | The dedicated launcher requests elevated permissions. It waits for human consent. |
 | `files` | the grammar; a trained research model was not promoted | Scopes and filters must be exact; the model refused too rarely (4/40) |
@@ -59,7 +59,8 @@ models, from any Needle generation. The criteria, in order:
 ```sh
 kilix-needle tune --status                    # every job's model in use
 kilix-needle tune --job panes --select RUN    # a gated run, for that job only
-kilix-needle tune --job panes --deselect      # that job back to its base model
+kilix-needle tune --job panes --deselect      # keep panes on stock
+kilix-needle tune --job panes --default       # restore the packaged default
 kilix-needle tune --job agents --select RUN   # a gated coding-session model
 ```
 

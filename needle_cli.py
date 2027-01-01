@@ -68,7 +68,11 @@ class Runtime:
         self.engine, self.images, self.translate, self.label = engine, images, translate, label
 
     def __enter__(self) -> "Runtime":
-        self.engine.start()
+        try:
+            self.engine.start()
+        except BaseException:
+            self.close()
+            raise
         return self
 
     def __exit__(self, *_exc) -> None:
@@ -112,7 +116,7 @@ class LazyRuntime:
 
 
 def open_runtime(args, *, may_install: bool = False, job: str = jobs.DEFAULT) -> Runtime:
-    """The tuned model if one passed its gates and is selected, else the base engine."""
+    """Use an explicit engine, a personal tune, or the job default."""
     if job == "desktop":
         import desktop_cli
         return desktop_cli.open_runtime(getattr(args, "desktop_model", None), getattr(args, "root", None))
@@ -149,23 +153,19 @@ def open_runtime(args, *, may_install: bool = False, job: str = jobs.DEFAULT) ->
                                                     agents.TOOLS)
     else:
         tuned_tools, tuned_translate, base_tools = toolset.TOOLS, toolset.to_actions, LEGACY_TOOLS
-    choice = None if explicit else tuning.selected(job)
+    choice = None if explicit else tuning.preference(job)
     if choice is not None:
-        library = weights = None
         try:
-            dev_library = os.environ.get("KILIX_NEEDLE_LIBRARY")
-            library = asset.library_from_file(dev_library) if dev_library \
-                else asset.installed_library(getattr(args, "root", None))
-            weights = asset.load_verified(choice["weights"], choice["sha256"],
-                                          os.path.getsize(choice["weights"]))
+            library, weights, label = tuning.tuned_images(choice, getattr(args, "root", None))
+        except (asset.AssetError, OSError, KeyError, ValueError) as error:
+            packaged = choice == tuning.RELEASED_PANES
+            if not (packaged and isinstance(error, asset.AssetUnavailable)):
+                model = tuning.RELEASED_PANES if packaged else "the selected tuned model"
+                print(f"kilix-needle: {model} is unavailable ({error}); "
+                      "using the base model", file=sys.stderr)
+        else:
             return Runtime(LibEngine(library, tuned_tools, weights), [library, weights],
-                           tuned_translate, label=f"tuned {choice.get('run', '')}".strip())
-        except (asset.AssetError, OSError, KeyError) as error:
-            for image in (library, weights):
-                if image is not None:
-                    image.close()
-            print(f"kilix-needle: the selected tuned model is unavailable ({error}); "
-                  "using the base model", file=sys.stderr)
+                           tuned_translate, label=label)
     image = _image(args, may_install=may_install)
     return Runtime(Engine(image, base_tools), [image])
 
@@ -1140,10 +1140,14 @@ def main(argv: list[str] | None = None) -> int:
         return system_model.main(argv[1:])
     if argv[:1] == ["install"]:
         parser = argparse.ArgumentParser(prog="kilix-needle install",
-                                         description="Install a pinned model after its licence agreement. "
-                                                     "Use --commands for the default Ask model.")
+                                         description="Install stock Needle 2, its runtime and the tuned panes "
+                                                     "model. Each asset has its own licence screen.")
         parser.add_argument("--from", dest="supplied", metavar="DIR",
                             help="read the files from DIR instead of downloading them")
+        parser.add_argument("--stock", action="store_true",
+                            help="install only the stock Needle 2 engine")
+        parser.add_argument("--panes", action="store_true",
+                            help="install only the panes model and its runtime")
         parser.add_argument("--tuning", action="store_true",
                             help="also install what fine-tuning needs: the base checkpoint "
                                  "and tokenizer (needle2-train) and libneedle.so "
@@ -1155,20 +1159,36 @@ def main(argv: list[str] | None = None) -> int:
                             help="install an Ask command model and CPU runtime (default: lfm2)")
         parser.add_argument("--root")
         args = parser.parse_args(argv[1:])
-        if args.commands and (args.runtime or args.tuning):
-            parser.error('--commands cannot be combined with --runtime or --tuning')
-        wanted = ([args.commands + "-kilix-commands"] if args.commands else
-                  [asset.ASSET_ID] + (list(asset.TUNING_ASSETS) if args.tuning
-                                     else [asset.RUNTIME_ID] if args.runtime else []))
+        if sum(map(bool, (args.commands, args.stock, args.panes, args.runtime or args.tuning))) > 1:
+            parser.error("choose one of --stock, --panes, --runtime/--tuning or --commands")
+        if args.commands:
+            wanted = [args.commands + "-kilix-commands"]
+        elif args.stock:
+            wanted = [asset.ASSET_ID]
+        elif args.tuning:
+            wanted = [asset.ASSET_ID, *asset.TUNING_ASSETS]
+        elif args.runtime:
+            wanted = [asset.ASSET_ID, asset.RUNTIME_ID]
+        elif args.panes:
+            wanted = [asset.RUNTIME_ID, asset.PANES_ID]
+        else:
+            wanted = [asset.ASSET_ID, asset.RUNTIME_ID, asset.PANES_ID]
         for asset_id in wanted:
             # An asset already accepted and installed is not asked about again:
             # `install --runtime` after `install` re-showed the needle2 screen,
             # and declining it stopped before the runtime (measured).
             try:
-                _spec, where = asset._installed_spec(asset_id, args.root)
+                spec, where = asset._installed_spec(asset_id, args.root)
             except asset.AssetError:
                 pass
             else:
+                if asset_id in (asset.ASSET_ID, asset.RUNTIME_ID, asset.PANES_ID):
+                    try:
+                        asset.verify_installed_files(spec, where)
+                    except (asset.AssetError, OSError) as error:
+                        print(f"kilix-needle: the installed {asset_id} failed verification "
+                              f"({error}). Check {where} before reinstalling.", file=sys.stderr)
+                        return 1
                 print(f"already installed: {where}")
                 continue
             try:

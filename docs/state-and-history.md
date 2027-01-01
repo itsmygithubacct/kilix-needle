@@ -10,7 +10,7 @@ Everything kilix-needle keeps lives in one directory,
 
 | Path | What |
 |---|---|
-| `model.json` | each job's selected tuned model |
+| `model.json` | personal model choices, including a persistent stock choice for panes |
 | `tuning/` | tuning runs |
 | `history/` | request history |
 | `system-normalizer/` | the system normalizer profile and its verified objects |

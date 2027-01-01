@@ -209,7 +209,7 @@ class InstallCommands(unittest.TestCase):
 
         def installed(asset_id, root):
             if asset_id == "needle2":
-                return None, "/assets/needle2"
+                return mock.Mock(files=[]), "/assets/needle2"
             raise asset.AssetError("the needle2-runtime licence has not been accepted")
         out = io.StringIO()
         with mock.patch.object(asset, "_installed_spec", side_effect=installed), \
@@ -232,6 +232,7 @@ class InstallCommands(unittest.TestCase):
         content.verified_packaged_catalog.return_value.require_asset.return_value = mock.Mock(
             licenses=[mock.Mock(decision="affirmative")])
         for asset_id, command in (("needle2", "kilix-needle install"),
+                                  ("needle2-kilix-panes", "kilix-needle install --panes"),
                                   ("needle2-runtime", "kilix-needle install --runtime"),
                                   ("needle2-train", "kilix-needle install --tuning"),
                                   ("lfm2-kilix-commands", "kilix-needle install --commands"),

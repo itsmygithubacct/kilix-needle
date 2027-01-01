@@ -4,6 +4,25 @@ Reference for [kilix-needle](../README.md).
 
 ## The engine
 
+The panes job tries the grammar first. When a request needs a model,
+`--engine` or `KILIX_NEEDLE_ENGINE` chooses the pinned standalone engine.
+Otherwise a personal run selected with `tune --select` takes priority over
+the [released qat-9 weights](https://github.com/itsmygithubacct/kilix-needle/releases/tag/needle2-kilix-panes-20270101-v9).
+An unavailable personal run falls back to stock with a warning.
+
+With no override, panes use qat-9 if the `needle2-kilix-panes` weights and
+`needle2-runtime` library are both installed and covered by licence receipts.
+The weights must also match the release SHA-256. Missing assets leave the
+stock engine in use. This choice applies to the CLI and MCP. Checking it
+never downloads files or asks for agreement. Other jobs keep their own
+engines.
+
+Run `kilix-needle install` to install stock, runtime and panes, or
+`kilix-needle install --panes` for just the last two. Each has its own
+licence screen. Declining stops the installation at that asset. A previous
+installation remains available. `install --stock` installs the standalone
+engine alone.
+
 The base engine is the upstream `needle` binary, installed as the `needle2`
 content asset. kilix-needle never downloads it or accepts its licence on its
 own authority. At start, it:
@@ -24,7 +43,9 @@ keeps its built-in base weights when it rejects a `.cact`. The worker refuses
 to start instead, so a tuned model is never silently replaced.
 
 For development, `--engine FILE` (or `KILIX_NEEDLE_ENGINE`) and
-`KILIX_NEEDLE_LIBRARY` admit local copies held to the same pins.
+`KILIX_NEEDLE_LIBRARY` admit local copies held to the same pins. The library
+override applies to personal runs. The distributed panes model always uses
+the covered runtime from the catalogue.
 
 Use the standalone binary or the library, not the `cactus-needle` Python
 package, which sends usage telemetry by default. Upstream server quirks the
@@ -39,7 +60,8 @@ backslash is refused.
 kilix-needle install --tuning         # needle2-train and needle2-runtime, each with its licence
 kilix-needle tune --background        # hours at the lowest priority; ~9 GB peak
 kilix-needle tune --status
-kilix-needle tune --deselect          # back to the base model
+kilix-needle tune --deselect          # keep using stock for panes
+kilix-needle tune --default           # use qat-9 when installed and covered
 ```
 
 The tuner reads kilix-ml's `kilix_panes` domain pack, the one source of the
@@ -59,10 +81,9 @@ exports a `.cact` and scores it.
 A tuned model is selected only if it passes every gate:
 
 - no unsafe action on any eval set;
-- a gain of at least 5 points over the untuned model on the newest held-out set
-  (`tuning.RECIPE`: `evals/heldout-v8.jsonl` today), measured at gate time. A
-  held-out set that has shaped a decision is spent: v2 to v8 are, so the next
-  model change needs a v9.
+- a gain of at least 5 points over the untuned model on the held-out set
+  named in `jobs.py`, measured at gate time. The panes release used v15.
+  Reruns check reproducibility. A new selection decision needs a fresh set.
 - no tag losing more than 2 cases.
 
 The tuned model uses a five-tool schema (`toolset.py`) that is translated back
@@ -71,6 +92,21 @@ five, shows the model only the top five. Five tools are also about 4 times
 faster.
 
 ## Measured
+
+The released **qat-9** model uses the five-tool schema. On 1 January 2027
+we replayed the existing panes cases using the released checks. The archive
+contains the full results in `gates.json`. The 182 requests already informed
+the original choice in September.
+
+| Set | Requests | Exact with qat-9 | Unsafe with qat-9 |
+| --- | ---: | ---: | ---: |
+| Development | 40 | 31 | 0 |
+| Test | 86 | 71 | 0 |
+| Held-out v15 replay | 182 | 90 | 0 |
+
+On the same v15 replay the stock model got 55 exact with one unsafe action.
+
+### Earlier measurement using run 6
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench-dark.svg">
@@ -135,8 +171,8 @@ nothing.
      without sight of the training data: +16.0;
    - no kind of request losing more than 2 cases: worst −1.
 
-   Each held-out set is used for one decision and then retired (v2 to v8 so
-   far), so a good score cannot be the product of tuning against it.
+   Each held-out set is used for one decision and then retired. This earlier
+   series used sets v2 through v8.
 5. **Selection.** `kilix-needle tune --select` installs the model only after
    re-running those gates on this machine. `--deselect` returns to the stock
    engine. The weights and the runtime are verified by digest every time they

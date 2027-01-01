@@ -149,6 +149,19 @@ class WorkflowFixtures(unittest.TestCase):
         self.agreement.return_value = True
         self.assertEqual(workflows.status(legacy=True)["assets"][0]["state"], "agreement-required")
 
+    def test_stock_preference_needs_no_library_and_keeps_legacy_workflows_ready(self):
+        import tuning
+        self.install_fixture()
+        home = state.home()
+        with patch.multiple(tuning, APP_HOME=home, SELECTION=home / "model.json"):
+            tuning.deselect("panes")
+        before = (home / "model.json").read_bytes()
+        result = workflows.status(legacy=True)
+        self.assertTrue(result["ready"], result["errors"])
+        self.assertEqual(result["required_assets"], ["needle2"])
+        self.assertEqual(result["models"], [])
+        self.assertEqual((home / "model.json").read_bytes(), before)
+
     def test_tuned_selection_requires_only_runtime_not_training(self):
         self.install_fixture()
         weights = self.select("agents")
