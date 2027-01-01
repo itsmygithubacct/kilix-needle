@@ -126,6 +126,15 @@ class Step:
     expect: dict = field(default_factory=dict)    # facts re-checked just before running
 
 
+@dataclass(frozen=True)
+class Process:
+    name: str
+    program: str
+    executable: str
+    uid: int
+    start: int
+
+
 class Host:
     """What the look and the run touch. Tests replace every member."""
 
@@ -151,6 +160,59 @@ class Host:
         except (KeyError, ValueError, IndexError):
             return None
 
+    def matching(self, name: str) -> list[int]:
+        """The kernel's short name only identifies candidates. Never use a regexp."""
+        try:
+            entries = list(self.proc.iterdir())
+        except OSError as error:
+            raise AdminRunError("cannot read the process list") from error
+        matches = []
+        for entry in entries:
+            if entry.name.isdecimal():
+                try:
+                    comm = (entry / "comm").read_bytes().removesuffix(b"\n")
+                except OSError:
+                    continue
+                if comm == name[:15].encode("ascii"):
+                    matches.append(int(entry.name))
+        return sorted(matches)
+
+    def process(self, pid: int) -> Process | None:
+        status = self.status(pid)
+        if not status:
+            return None
+        path = self.proc / str(pid)
+        name = status["name"]
+        try:
+            # The parenthesised name (field 2) can contain spaces and ')' itself.
+            fields = (path / "stat").read_bytes().rpartition(b")")[2].split()
+            if fields[0] in (b"Z", b"X"):
+                return None
+            start = int(fields[19])   # /proc/pid/stat field 22
+        except (OSError, ValueError, IndexError):
+            return None
+        try:
+            executable = (path / "exe").readlink().name.removesuffix(" (deleted)")
+        except OSError:  # a process owned by another user
+            executable = ""
+        program = executable if len(name) == 15 and executable.startswith(name) else name
+        if name.startswith("python") or executable.startswith("python"):
+            try:
+                with (path / "cmdline").open("rb") as stream:
+                    args = stream.read(4096).split(b"\0")[1:]
+            except OSError:
+                raise AdminRunError(f"cannot verify which Python program process {pid} runs") from None
+            # Only the script identifies the desktop, never an arbitrary argument.
+            for arg in args:
+                if arg in (b"-c", b"-m"):
+                    break
+                if arg.startswith(b"-"):
+                    continue
+                if arg.endswith(b"/kilix-95/main.py"):
+                    program = "kilix-95"
+                break
+        return Process(name, program, executable, status["uid"], start)
+
     def ancestors(self) -> set:
         """This process and every parent up to PID 1: the shell or agent that asked."""
         out, pid = set(), self.pid
@@ -164,7 +226,11 @@ class Host:
 
 
 def _look(host: Host, argv) -> tuple[int, str, str]:
-    return host.run(argv, timeout=LOOK_TIMEOUT)
+    code, out, err = host.run(argv, timeout=LOOK_TIMEOUT)
+    # A tail is sufficient for an error message, never for checking a plan.
+    if len(out.encode("utf-8")) >= MAX_BYTES or len(err.encode("utf-8")) >= MAX_BYTES:
+        raise AdminRunError(f"too much output from {Path(argv[0]).name} to verify the plan")
+    return code, out, err
 
 
 def _apt_simulation(text: str):
@@ -179,60 +245,137 @@ def _apt_simulation(text: str):
     return installs, removals
 
 
+def _service_info(host: Host, act) -> dict:
+    """Read the manager's identities, including aliases, in the requested scope."""
+    a = act.args
+    unit = a["unit"] + ".service"
+    user = ["--user"] if a["scope"] == "user" else []
+    properties = "Id,Names,LoadState,ActiveState,UnitFileState"
+    code, out, _ = _look(host, [_executable("systemctl"), *user, "show", "--property=" + properties,
+                                "--", unit])
+    info = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+    if code or info.get("LoadState") in (None, "", "not-found"):
+        raise AdminRunError(f"there is no {a['scope']} service {unit}")
+    if info["LoadState"] != "loaded":
+        raise AdminRunError(f"cannot change {unit} because it is {info['LoadState']}")
+    names = set(info.get("Names", "").split())
+    if not info.get("Id") or not names:
+        raise AdminRunError(f"could not verify the identity of {unit}")
+    for name in sorted(names | {info["Id"]}):
+        if not name.endswith(".service"):
+            raise AdminRunError(f"could not verify the identity of {unit}")
+        other = admin_job.Action("service", {**a, "unit": name.removesuffix(".service")})
+        reason = admin_job.refused(other)
+        if reason:
+            raise AdminRunError(reason)
+    # A normal unit with an alias may be "indirect" until it is enabled.
+    if a["operation"] in ("enable", "disable") and info.get("UnitFileState") not in (
+            "disabled", "enabled", "enabled-runtime", "indirect"):
+        state = info.get("UnitFileState") or "unknown"
+        raise AdminRunError(f"cannot {a['operation']} {unit} in state {state}")
+    return info
+
+
 def _service_step(host: Host, act) -> Step:
     a = act.args
     if _OTHER_UNIT.search(a["unit"]):
         raise AdminRunError("only services are controlled from here, not sockets, timers or other units")
+    info = _service_info(host, act)
     unit = a["unit"] + ".service"
     user = ["--user"] if a["scope"] == "user" else []
-    systemctl = _executable("systemctl")
-    code, out, err = _look(host, [systemctl, *user, "show", "--property=LoadState", "--value", "--", unit])
-    state = out.strip()
-    if code != 0 or state in ("", "not-found"):
-        raise AdminRunError(f"there is no {a['scope']} service {unit}")
-    if state == "masked" and a["operation"] in ("start", "restart", "reload", "enable"):
-        raise AdminRunError(f"{unit} is masked; unmasking is not done from here")
     scope = "user service" if user else "service"
-    return Step([act], [systemctl, *user, a["operation"], "--", unit],
-                root=not user and host.euid != 0,
+    return Step([act], [_executable("systemctl"), *user, a["operation"], "--", unit],
+                root=not user and host.euid != 0, expect={"unit": info["Id"]},
                 summary=f"{a['operation']} the {scope} {unit}", person=admin_job.needs_person(act))
+
+
+def _same_service(host: Host, step: Step) -> dict:
+    info = _service_info(host, step.actions[0])
+    if info["Id"] != step.expect["unit"]:
+        raise AdminRunError("the service name now refers to another unit")
+    return info
+
+
+def _check_service_result(host: Host, step: Step) -> None:
+    op = step.actions[0].args["operation"]
+    if op in ("start", "restart"):
+        # A simple service can exit immediately after systemctl returns success.
+        time.sleep(0.2)
+    info = _same_service(host, step)
+    key = "UnitFileState" if op in ("enable", "disable") else "ActiveState"
+    want = {"enable": "enabled", "disable": "disabled", "stop": "inactive"}.get(op, "active")
+    state = info.get(key) or "unknown"
+    if state != want:
+        raise AdminRunError(f"{info['Id']} is {state} after {op}, expected {want}")
 
 
 def _process_step(host: Host, act) -> Step:
     a = act.args
-    kill = _executable("kill")
     mine = host.ancestors()
-    if "pid" in a:
-        pids = [a["pid"]]
-    else:
-        pgrep = _executable("pgrep")
-        code, out, err = _look(host, [pgrep, "-x", "--", a["name"]])
-        if code not in (0, 1):
-            raise AdminRunError(f"pgrep failed: {err.strip()[:300]}")
-        pids = [int(p) for p in out.split() if p.isdigit()]
-        pids = [p for p in pids if p not in mine]
-        if not pids:
-            raise AdminRunError(f"no process is named {a['name']}")
-        if len(pids) > MAX_MATCHES:
-            raise AdminRunError(f"{len(pids)} processes are named {a['name']}; name one PID")
-    owners, names = {}, {}
-    for pid in pids:
+    candidates = [a["pid"]] if "pid" in a else host.matching(a["name"])
+    targets = {}
+    for pid in candidates:
+        if pid in mine and "name" in a:
+            continue
         if pid in mine:
             raise AdminRunError(f"process {pid} is this request's own shell or caller")
-        status = host.status(pid)
-        if status is None:
+        target = host.process(pid)
+        if target is None:
             raise AdminRunError(f"there is no process {pid}")
-        if status["name"] in admin_job._UNTOUCHABLE_PROGRAMS:
-            raise AdminRunError(f"process {pid} is {status['name']}, which keeps the session running")
-        owners[pid], names[pid] = status["uid"], status["name"]
-    others = sorted({uid for uid in owners.values() if uid != host.uid})
+        for name in (target.name, target.program, target.executable):
+            if name in admin_job._PROTECTED_NAMES:
+                raise AdminRunError(f"process {pid} is {name}, which keeps the session running")
+        if "name" in a:
+            if len(target.name) == 15 and not target.executable.startswith(target.name):
+                raise AdminRunError(f"cannot verify the full program name of process {pid}. Name one PID")
+            if target.program != a["name"]:
+                continue
+        targets[pid] = target
+    if not targets:
+        raise AdminRunError(f"no process is named {a['name']}")
+    if len(targets) > MAX_MATCHES:
+        raise AdminRunError(f"name one PID because {len(targets)} processes are named {a['name']}")
+    others = sorted({p.uid for p in targets.values() if p.uid != host.uid})
     root = bool(others) and host.euid != 0
-    who = ", ".join(f"{pid} ({names[pid]})" for pid in pids)
+    who = ", ".join(f"{pid} ({target.program})" for pid, target in targets.items())
     sig = _SIGNAL[a["signal"]]
     details = [f"owned by uid {', '.join(map(str, others))}"] if others else []
-    return Step([act], [kill, "-s", sig, "--", *map(str, pids)], root=root,
+    return Step([act], [_executable("kill"), "-s", sig, "--", *map(str, targets)], root=root,
                 summary=f"send {sig} to process {who}", person=admin_job.needs_person(act),
-                details=details, expect={"names": names})
+                details=details, expect={"processes": targets})
+
+
+def _check_install(host: Host, names: list, installs: list) -> None:
+    # apt can map a virtual name, a pattern or an operation suffix to another
+    # package. Require each literal target, including in a multi-package request.
+    planned = {name.partition(":")[0] for name in installs}
+    missing = [name for name in names if name not in planned]
+    if not missing:
+        return
+    query = [_executable("dpkg-query"), "-W", "-f=${Package}\t${db:Status-Status}\n", "--", *missing]
+    code, out, _ = _look(host, query)
+    statuses = set(out.splitlines())
+    if code or any(f"{name}\tinstalled" not in statuses for name in missing):
+        raise AdminRunError(f"apt-get did not select the exact package(s) {', '.join(missing)}")
+
+
+def _check_removals(host: Host, removals: list) -> None:
+    for name in removals:
+        if admin_job.protected_package(name):
+            raise AdminRunError(f"this would remove {name}, which keeps the system usable")
+    query = [_executable("dpkg-query"), "-W", "-f=${Package}\t${Essential}\t${Priority}\n", "--", *removals]
+    code, out, _ = _look(host, query)
+    checked = []
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 3 or not parts[2] or parts[1] not in ("", "no", "yes"):
+            raise AdminRunError("incomplete package information for a removal")
+        name, essential, priority = parts
+        if essential == "yes" or priority == "required":
+            raise AdminRunError(f"{name} is essential to the system; it is not removed from here")
+        checked.append(name)
+    if code or sorted(checked) != sorted(name.partition(":")[0] for name in removals):
+        raise AdminRunError("could not verify all the packages to remove")
 
 
 def _packages_step(host: Host, acts) -> Step:
@@ -250,33 +393,29 @@ def _packages_step(host: Host, acts) -> Step:
     if op == "install":
         if removals:
             raise AdminRunError(f"installing would remove {', '.join(removals[:20])}; not done from here")
+        _check_install(host, names, installs)
         details.append(f"installs {len(installs)}: {' '.join(installs[:30])}" + (" ..." if len(installs) > 30 else ""))
     else:
-        missing = [n for n in names if n not in removals]
+        removing = {r.partition(":")[0] for r in removals}
+        missing = [n for n in names if n not in removing]
         if missing:
             raise AdminRunError(f"{', '.join(missing)} is not installed")
-        extra = [r for r in removals if r not in names]
+        extra = [r for r in removals if r.partition(":")[0] not in names]
         if len(extra) > EXTRA_REMOVALS:
             raise AdminRunError(f"removing {' '.join(names)} would also remove {len(extra)} other packages")
-        if removals:
-            query = _executable("dpkg-query")
-            code, out, err = _look(host, [query, "-W", "-f=${Package}\t${Essential}\t${Priority}\n", "--", *removals])
-            if code != 0:
-                raise AdminRunError("could not read the priorities of the packages to remove")
-            for line in out.splitlines():
-                parts = line.split("\t")
-                if len(parts) == 3 and (parts[1] == "yes" or parts[2] == "required"):
-                    raise AdminRunError(f"{parts[0]} is essential to the system; it is not removed from here")
+        _check_removals(host, removals)
         details.append(f"removes {len(removals)}: {' '.join(removals)}")
     person = next((admin_job.needs_person(x) for x in acts if admin_job.needs_person(x)), None)
-    return Step(acts, [apt, "-y", op, *names], root=host.euid != 0,
+    flags = ["--no-remove"] if op == "install" else []
+    return Step(acts, [apt, "-y", *flags, op, *names], root=host.euid != 0,
+                expect={"packages": (installs, removals)},
                 summary=f"{op} {' '.join(names)}", person=person, details=details)
 
 
 def _updates_step(host: Host, act) -> Step:
     apt = _executable("apt-get")
     if act.args["operation"] == "refresh":
-        return Step([act], [apt, "update"], root=host.euid != 0,
+        return Step([act], [apt, "--error-on=any", "update"], root=host.euid != 0,
                     summary="refresh the package lists", person=admin_job.needs_person(act))
     code, out, err = _look(host, [apt, "-s", "upgrade"])
     if code != 0:
@@ -284,7 +423,8 @@ def _updates_step(host: Host, act) -> Step:
     installs, removals = _apt_simulation(out)
     if removals:
         raise AdminRunError(f"the upgrade would remove {', '.join(removals[:20])}; not done from here")
-    return Step([act], [apt, "-y", "upgrade"], root=host.euid != 0,
+    return Step([act], [apt, "-y", "--no-remove", "upgrade"], root=host.euid != 0,
+                expect={"packages": (installs, removals)},
                 summary=f"upgrade {len(installs)} package(s)", person=admin_job.needs_person(act),
                 details=[" ".join(installs[:30]) + (" ..." if len(installs) > 30 else "")] if installs else
                 ["nothing to upgrade right now"])
@@ -322,6 +462,9 @@ def privileged(step: Step, *, interactive: bool, euid: int) -> list:
     if not step.root or euid == 0:
         return list(step.argv)
     sudo = _executable("sudo")
+    if not interactive and step.actions[0].kind in ("packages", "updates"):
+        # sudo commonly resets the environment before invoking the target.
+        return [sudo, "-n", "--", _executable("env"), "DEBIAN_FRONTEND=noninteractive", *step.argv]
     return [sudo, "--", *step.argv] if interactive else [sudo, "-n", "--", *step.argv]
 
 
@@ -330,10 +473,19 @@ def shown(argv) -> str:
 
 
 def _still_same(host: Host, step: Step) -> str | None:
-    for pid, name in step.expect.get("names", {}).items():
-        status = host.status(pid)
-        if status is None or status["name"] != name:
-            return f"process {pid} is no longer {name}; nothing was sent"
+    try:
+        if "packages" in step.expect:
+            act = step.actions[0]
+            now = _packages_step(host, step.actions) if act.kind == "packages" else _updates_step(host, act)
+            if now.expect != step.expect:
+                return "the package plan changed. Review the new plan before running it"
+        if "unit" in step.expect:
+            _same_service(host, step)
+        for pid, target in step.expect.get("processes", {}).items():
+            if host.process(pid) != target:
+                return f"no signal sent because process {pid} changed"
+    except AdminRunError as error:
+        return str(error)
     return None
 
 
@@ -355,6 +507,8 @@ def execute(steps, host: Host, *, interactive: bool) -> list:
         try:
             code, out, err = host.run(argv, timeout=RUN_TIMEOUT[step.actions[0].kind],
                                       interactive=interactive)
+            if code == 0 and "unit" in step.expect:
+                _check_service_result(host, step)
         except AdminRunError as error:
             items.extend({**b, "outcome": "failed", "reason": str(error)} for b in base)
             failed = True

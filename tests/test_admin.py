@@ -225,11 +225,14 @@ class FakeHost(admin_exec.Host):
 
     def __init__(self, answers=None, *, procs=None, uid=1000, euid=1000, pid=50):
         self.dir = tempfile.TemporaryDirectory(prefix="kn-admin-proc-")
+        unittest.addModuleCleanup(self.dir.cleanup)
         root = Path(self.dir.name)
         procs = {50: ("python3", 1000, 40), 40: ("bash", 1000, 1), 1: ("systemd", 0, 0), **(procs or {})}
         for p, (name, owner, parent) in procs.items():
             (root / str(p)).mkdir()
             (root / str(p) / "status").write_text(f"Name:\t{name}\nUid:\t{owner}\t{owner}\t{owner}\t{owner}\nPPid:\t{parent}\n")
+            (root / str(p) / "comm").write_text(name[:15] + "\n")
+            (root / str(p) / "stat").write_text(f"{p} ({name}) S {parent} " + "0 " * 17 + "123 0\n")
         self.answers = answers or {}
         self.calls = []
         super().__init__(run=self._run, proc=root, uid=uid, euid=euid, pid=pid)
@@ -243,12 +246,19 @@ class FakeHost(admin_exec.Host):
         return 0, "", ""
 
     def ran(self):
-        return [" ".join(argv) for argv, _ in self.calls if "-s" not in argv[1:3] and "show" not in argv
-                and Path(argv[0]).name not in ("pgrep", "dpkg-query")]
+        return [" ".join(argv) for argv, _ in self.calls
+                if not (Path(argv[0]).name == "apt-get" and "-s" in argv)
+                and not (Path(argv[0]).name == "systemctl" and "show" in argv)
+                and Path(argv[0]).name != "dpkg-query"]
 
 
 def _paths(name):
     return f"/usr/bin/{name}"
+
+
+def unit_status(name, *, active="active", state="disabled", aliases=""):
+    return 0, (f"Id={name}.service\nNames={name}.service {aliases}\nLoadState=loaded\n"
+               f"ActiveState={active}\nUnitFileState={state}\n"), ""
 
 
 class Planning(unittest.TestCase):
@@ -258,13 +268,13 @@ class Planning(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_a_service_that_does_not_exist_is_refused(self):
-        host = FakeHost({"systemctl show": (0, "not-found\n", "")})
+        host = FakeHost({"systemctl show": (0, "LoadState=not-found\n", "")})
         steps, refusals = admin_exec.plan([service("restart", "nginx")], host)
         self.assertEqual(steps, [])
         self.assertIn("no system service nginx.service", refusals[0][1])
 
     def test_system_scope_needs_root_and_user_scope_does_not(self):
-        host = FakeHost({"systemctl show": (0, "loaded\n", ""), "systemctl --user show": (0, "loaded\n", "")})
+        host = FakeHost({"systemctl show": unit_status("nginx"), "systemctl --user show": unit_status("pipewire")})
         steps, refusals = admin_exec.plan([service("restart", "nginx"), service("restart", "pipewire", "user")], host)
         self.assertEqual(refusals, [])
         self.assertEqual(steps[0].argv, ["/usr/bin/systemctl", "restart", "--", "nginx.service"])
@@ -277,7 +287,7 @@ class Planning(unittest.TestCase):
         self.assertEqual(admin_exec.privileged(steps[0], interactive=False, euid=0)[0], "/usr/bin/systemctl")
 
     def test_a_masked_unit_is_not_started_and_other_unit_kinds_are_refused(self):
-        host = FakeHost({"systemctl show": (0, "masked\n", "")})
+        host = FakeHost({"systemctl show": (0, "LoadState=masked\n", "")})
         self.assertTrue(admin_exec.plan([service("start", "x")], host)[1])
         self.assertTrue(admin_exec.plan([service("restart", "docker.socket")], FakeHost())[1])
 
@@ -298,12 +308,12 @@ class Planning(unittest.TestCase):
 
     def test_a_program_name_lists_its_processes_and_refuses_too_many(self):
         procs = {p: ("vlc", 1000, 40) for p in range(100, 108)}
-        host = FakeHost({"pgrep -x -- vlc": (0, "100\n101\n", "")}, procs=procs)
+        host = FakeHost(procs={n: procs[n] for n in (100, 101)})
         steps, refusals = admin_exec.plan([process(name="vlc")], host)
         self.assertEqual(steps[0].argv, ["/usr/bin/kill", "-s", "TERM", "--", "100", "101"])
-        host = FakeHost({"pgrep -x -- vlc": (0, "\n".join(map(str, range(100, 108))), "")}, procs=procs)
+        host = FakeHost(procs=procs)
         self.assertIn("8 processes", admin_exec.plan([process(name="vlc")], host)[1][0][1])
-        host = FakeHost({"pgrep -x -- vlc": (1, "", "")})
+        host = FakeHost()
         self.assertIn("no process is named vlc", admin_exec.plan([process(name="vlc")], host)[1][0][1])
 
     def test_installs_are_batched_and_one_that_removes_is_refused(self):
@@ -311,7 +321,7 @@ class Planning(unittest.TestCase):
         steps, refusals = admin_exec.plan([package("install", "curl"), package("install", "jq")], host)
         self.assertEqual(refusals, [])
         self.assertEqual(len(steps), 1)
-        self.assertEqual(steps[0].argv, ["/usr/bin/apt-get", "-y", "install", "curl", "jq"])
+        self.assertEqual(steps[0].argv, ["/usr/bin/apt-get", "-y", "--no-remove", "install", "curl", "jq"])
         self.assertIn("installs 3", steps[0].details[0])
         host = FakeHost({"apt-get -s install foo": (0, "Remv bar [1]\nInst foo (2)\n", "")})
         self.assertIn("would remove bar", admin_exec.plan([package("install", "foo")], host)[1][0][1])
@@ -336,9 +346,197 @@ class Planning(unittest.TestCase):
         self.assertIn("would remove b", admin_exec.plan([updates("upgrade")], host)[1][0][1])
 
     def test_policy_refusals_stop_the_whole_request(self):
-        host = FakeHost({"systemctl show": (0, "loaded\n", "")})
+        host = FakeHost({"systemctl show": unit_status("nginx")})
         steps, refusals = admin_exec.plan([service("restart", "nginx"), service("stop", "ssh")], host)
         self.assertEqual(len(refusals), 1)
+
+
+class LiveChecks(unittest.TestCase):
+    """Regressions from the disposable system, with /proc and command output as fixtures."""
+
+    def setUp(self):
+        for patcher in (mock.patch.object(admin_exec, "_executable", _paths),
+                        mock.patch.object(admin_exec.time, "sleep")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def refused(self, host, *actions):
+        _, refusals = admin_exec.plan(actions, host)
+        self.assertTrue(refusals, actions)
+        self.assertEqual(host.ran(), [])
+
+    def test_the_kernel_abbreviates_protected_names(self):
+        for name in ("kitty-pty-broker", "systemd-journald", "lightdm", "openbox", "NetworkManager"):
+            with self.subTest(name=name):
+                host = FakeHost(procs={123: (name[:15], 1000, 1)})
+                self.refused(host, process(pid=123))
+                self.assertTrue(admin_job.refused(process(name=name)))
+                self.assertTrue(admin_job.refused(process(name=name[:15])))
+
+    def test_the_desktop_script_is_protected_but_other_python_programs_are_not(self):
+        host = FakeHost(procs={123: ("python3", 1000, 1)})
+        cmd = host.proc / "123" / "cmdline"
+        cmd.write_bytes(b"python3\0-B\0/usr/share/kilix-95/main.py\0")
+        self.refused(host, process(pid=123))
+        self.refused(host, process(name="python3"))
+        cmd.write_bytes(b"python3\0/tmp/main.py\0/usr/share/kilix-95/main.py\0")
+        steps, refused = admin_exec.plan([process(pid=123)], host)
+        self.assertFalse(refused)
+        cmd.write_bytes(b"python3\0/usr/share/kilix-95/main.py\0")
+        self.assertEqual(admin_exec.execute(steps, host, interactive=False)[0]["outcome"], "failed")
+        self.assertEqual(host.ran(), [])
+
+    def test_the_executable_disambiguates_long_names(self):
+        names = {101: "example-long-program", 102: "example-long-process"}
+        host = FakeHost(procs={p: (n[:15], 1000, 1) for p, n in names.items()})
+        for pid, name in names.items():
+            (host.proc / str(pid) / "exe").symlink_to("/usr/bin/" + name)
+        steps, refused = admin_exec.plan([process(name=names[101])], host)
+        self.assertFalse(refused)
+        self.assertEqual(steps[0].argv[-2:], ["--", "101"])
+        self.refused(host, process(name=names[101][:15]))
+
+    def test_a_truncated_name_without_an_executable_needs_a_pid(self):
+        name = "example-long-program"
+        host = FakeHost(procs={123: (name[:15], 2000, 1)})
+        self.refused(host, process(name=name[:15]))
+        self.refused(host, process(name=name))
+        steps, refused = admin_exec.plan([process(pid=123)], host)
+        self.assertFalse(refused)
+        self.assertTrue(steps[0].root)
+        (host.proc / "123/exe").symlink_to("/usr/bin/" + name[:15])
+        self.assertFalse(admin_exec.plan([process(name=name[:15])], host)[1])
+
+    def test_the_spy_records_a_signal_but_excludes_an_apt_simulation(self):
+        host = FakeHost(procs={123: ("sample", 1000, 1)})
+        steps, refused = admin_exec.plan([process(pid=123), updates("upgrade")], host)
+        self.assertFalse(refused)
+        self.assertEqual(host.ran(), [])
+        admin_exec.execute(steps[:1], host, interactive=False)
+        self.assertEqual(host.ran(), ["/usr/bin/kill -s TERM -- 123"])
+
+    def test_a_name_is_literal_even_with_punctuation(self):
+        for name in ("a.b", "a+b"):
+            host = FakeHost(procs={100: (name, 1000, 1), 101: ("aab", 1000, 1)})
+            steps, refused = admin_exec.plan([process(name=name)], host)
+            self.assertFalse(refused)
+            self.assertEqual(steps[0].argv[-2:], ["--", "100"])
+
+    def test_process_ownership_and_start_time_are_rechecked(self):
+        for change in ("uid", "stat"):
+            host = FakeHost(procs={100: ("vi", 1000, 1)})
+            steps, refused = admin_exec.plan([process(pid=100)], host)
+            self.assertFalse(refused)
+            if change == "uid":
+                (host.proc / "100/status").write_text("Name:\tvi\nUid:\t2000\nPPid:\t1\n")
+            else:
+                (host.proc / "100/stat").write_text("100 (vi) S 1 " + "0 " * 17 + "999 0\n")
+            self.assertEqual(admin_exec.execute(steps, host, interactive=False)[0]["outcome"], "failed")
+            self.assertEqual(host.ran(), [])
+
+    def test_checks_the_canonical_service_and_all_aliases(self):
+        for canonical, other in (("systemd-logind", "login"), ("example", "lightdm"),
+                                 ("example", "ssh"), ("NetworkManager", "example")):
+            host = FakeHost({"systemctl show": unit_status(canonical, aliases=f"alias.service {other}.service")})
+            self.refused(host, service("stop", "alias"))
+        self.refused(FakeHost({"systemctl show": (0, "LoadState=loaded\n", "")}), service("start", "alias"))
+
+    def test_an_alias_that_changed_after_confirmation_is_not_used(self):
+        host = FakeHost({"systemctl show": unit_status("example", aliases="alias.service")})
+        steps, refused = admin_exec.plan([service("start", "alias")], host)
+        self.assertFalse(refused)
+        host.answers["systemctl show"] = unit_status("second", aliases="alias.service")
+        self.assertEqual(admin_exec.execute(steps, host, interactive=False)[0]["outcome"], "failed")
+        self.assertEqual(host.ran(), [])
+
+    def test_a_successful_exit_does_not_prove_the_service_changed(self):
+        for op, active, state in (("start", "inactive", "disabled"), ("restart", "failed", "disabled"),
+                                  ("stop", "active", "enabled"), ("enable", "inactive", "disabled"),
+                                  ("disable", "active", "enabled")):
+            with self.subTest(op=op):
+                host = FakeHost({"systemctl show": unit_status("example", active=active, state=state)},
+                                procs={123: ("example", 1000, 1)})
+                steps, refused = admin_exec.plan([service(op, "example"), process(pid=123)], host)
+                self.assertFalse(refused)
+                items = admin_exec.execute(steps, host, interactive=False)
+                self.assertEqual([i["outcome"] for i in items], ["failed", "not run"])
+
+    def test_enable_a_static_service_is_refused(self):
+        host = FakeHost({"systemctl show": unit_status("example", state="static")})
+        self.refused(host, service("enable", "example"))
+
+    def test_an_alias_can_make_an_enableable_unit_indirect(self):
+        host = FakeHost({"systemctl show": unit_status("example", state="indirect", aliases="alias.service")})
+        steps, refused = admin_exec.plan([service("enable", "example")], host)
+        self.assertFalse(refused)
+        host.answers["systemctl show"] = unit_status("example", state="enabled", aliases="alias.service")
+        self.assertEqual(admin_exec.execute(steps, host, interactive=False)[0]["outcome"], "done")
+
+    def test_changed_package_plan_stops_the_request(self):
+        host = FakeHost({"apt-get -s": (0, "Inst example (1)\n", "")})
+        steps, refused = admin_exec.plan([package("install", "example")], host)
+        self.assertFalse(refused)
+        host.answers["apt-get -s"] = (0, "Inst example (1)\nInst another (1)\n", "")
+        result = admin_exec.execute(steps, host, interactive=False)
+        self.assertEqual(result[0]["outcome"], "failed")
+        self.assertEqual(host.ran(), [])
+
+    def test_a_truncated_simulation_is_not_used_to_approve_changes(self):
+        output = " " * admin_exec.MAX_BYTES + "\nInst example (1)\n"
+        self.refused(FakeHost({"apt-get -s": (0, output, "")}), package("install", "example"))
+
+    def test_an_install_must_name_every_requested_package_exactly(self):
+        for name in ("pkg.1", "collective", "pkg+", "pkg-"):
+            with self.subTest(name=name):
+                host = FakeHost({"apt-get -s": (0, "Inst pkg (1)\nInst other (1)\n", "")})
+                self.refused(host, package("install", "other"), package("install", name))
+        host = FakeHost({"apt-get -s": (0, "Inst unrelated (1)\n", "")})
+        self.refused(host, package("install", "pkg.1"))
+
+    def test_real_dotted_names_and_installed_no_ops(self):
+        host = FakeHost({"apt-get -s": (0, "Inst pkg.1:amd64 (1)\nInst dep (1)\n", ""),
+                         "dpkg-query": (0, "already\tinstalled\n", "")})
+        steps, refused = admin_exec.plan([package("install", "pkg.1"), package("install", "already")], host)
+        self.assertFalse(refused)
+        self.assertIn("--no-remove", steps[0].argv)
+        for wrong in ("already\tconfig-files\n", "unrelated\tinstalled\n", ""):
+            host.answers["dpkg-query"] = (0, wrong, "")
+            self.refused(host, package("install", "already"))
+
+    def test_critical_packages_cannot_be_removed_directly_or_as_dependencies(self):
+        for name in ("network-manager", "sudo", "lightdm", "kilix", "kilix-95", "linux-image-amd64",
+                     "linux-image-6.1.0-amd64", "grub-efi-amd64", "shim-signed", "systemd-boot"):
+            with self.subTest(name=name):
+                output = f"Remv leaf [1]\nRemv {name}:amd64 [1]\n"
+                info = f"leaf\t\toptional\n{name}\t\toptional\n"
+                host = FakeHost({"apt-get -s": (0, output, ""), "dpkg-query": (0, info, "")})
+                self.refused(host, package("remove", "leaf"))
+                self.assertTrue(admin_job.refused(package("purge", name)))
+                self.refused(host, package("remove", "leaf"), package("remove", name))
+
+    def test_every_removal_needs_package_metadata(self):
+        for info in ("", "vim\t\toptional\n", "vim\t\toptional\nextra\t\n"):
+            host = FakeHost({"apt-get -s": (0, "Remv vim [1]\nRemv extra [1]\n", ""),
+                             "dpkg-query": (0, info, "")})
+            self.refused(host, package("remove", "vim"))
+
+    def test_agent_installs_set_the_frontend_after_sudo(self):
+        host = FakeHost({"apt-get -s": (0, "Inst foo (1)\n", "")})
+        for action in (package("install", "foo"), updates("refresh")):
+            steps, refused = admin_exec.plan([action], host)
+            self.assertFalse(refused)
+            as_agent = admin_exec.privileged(steps[0], interactive=False, euid=1000)
+            self.assertEqual(as_agent[:6], ["/usr/bin/sudo", "-n", "--", "/usr/bin/env",
+                                            "DEBIAN_FRONTEND=noninteractive", "/usr/bin/apt-get"])
+            as_person = admin_exec.privileged(steps[0], interactive=True, euid=1000)
+            self.assertEqual(as_person[:3], ["/usr/bin/sudo", "--", "/usr/bin/apt-get"])
+            self.assertNotIn("DEBIAN_FRONTEND=noninteractive", as_person)
+
+    def test_a_refresh_reports_failed_fetches_and_upgrades_cannot_remove(self):
+        steps, refused = admin_exec.plan([updates("refresh"), updates("upgrade")], FakeHost())
+        self.assertFalse(refused)
+        self.assertIn("--error-on=any", steps[0].argv)
+        self.assertIn("--no-remove", steps[1].argv)
 
 
 class Running(unittest.TestCase):
@@ -355,14 +553,14 @@ class Running(unittest.TestCase):
         raise AssertionError("the model must not be asked")
 
     def test_an_agent_yes_runs_what_it_may_confirm(self):
-        host = FakeHost({"systemctl show": (0, "loaded\n", "")})
+        host = FakeHost({"systemctl show": unit_status("nginx")})
         record = admin_cli.run("restart nginx", args=self.args(yes=True), host=host, interactive=False,
                                propose=self.no_model)
         self.assertEqual(record["status"], 0, record)
         self.assertEqual(host.ran(), ["/usr/bin/sudo -n -- /usr/bin/systemctl restart -- nginx.service"])
 
     def test_an_agent_yes_does_not_cover_what_needs_a_person(self):
-        host = FakeHost({"systemctl show": (0, "loaded\n", "")})
+        host = FakeHost({"systemctl show": unit_status("nginx")})
         record = admin_cli.run("stop nginx", args=self.args(yes=True), host=host, interactive=False,
                                propose=self.no_model)
         self.assertEqual(record["status"], 1)
@@ -370,20 +568,20 @@ class Running(unittest.TestCase):
         self.assertEqual(host.ran(), [])
 
     def test_without_yes_an_agent_runs_nothing(self):
-        host = FakeHost({"systemctl show": (0, "loaded\n", "")})
+        host = FakeHost({"systemctl show": unit_status("nginx")})
         record = admin_cli.run("restart nginx", args=self.args(), host=host, interactive=False, propose=self.no_model)
         self.assertEqual(record["status"], 1)
         self.assertEqual(host.ran(), [])
 
     def test_a_person_confirms_once_and_can_decline(self):
-        host = FakeHost({"systemctl show": (0, "loaded\n", "")})
+        host = FakeHost({"systemctl show": unit_status("nginx", active="inactive")})
         with mock.patch("sys.stdout", io.StringIO()):
             record = admin_cli.run("stop nginx", args=self.args(agent=False), host=host, interactive=True,
                                    ask=lambda q: True, propose=self.no_model)
         self.assertEqual(record["status"], 0)
         self.assertEqual(host.ran(), ["/usr/bin/sudo -- /usr/bin/systemctl stop -- nginx.service"])
-        self.assertTrue(host.calls[-1][1])     # interactive: sudo prompts on the terminal
-        host = FakeHost({"systemctl show": (0, "loaded\n", "")})
+        self.assertTrue(any(interactive and argv[0] == "/usr/bin/sudo" for argv, interactive in host.calls))
+        host = FakeHost({"systemctl show": unit_status("nginx")})
         with mock.patch("sys.stdout", io.StringIO()):
             record = admin_cli.run("stop nginx", args=self.args(agent=False), host=host, interactive=True,
                                    ask=lambda q: False, propose=self.no_model)
@@ -400,7 +598,7 @@ class Running(unittest.TestCase):
         self.assertEqual(host.ran(), [])
 
     def test_steps_stop_at_the_first_failure(self):
-        host = FakeHost({"systemctl show": (0, "loaded\n", ""),
+        host = FakeHost({"systemctl show": unit_status("nginx"),
                          "sudo -n -- /usr/bin/systemctl restart -- foo.service": (1, "", "sudo: a password is required\n")})
         record = admin_cli.run("restart foo and restart bar", args=self.args(yes=True), host=host, interactive=False,
                                propose=self.no_model)
@@ -423,7 +621,7 @@ class Running(unittest.TestCase):
     def test_a_model_proposal_needs_a_person(self):
         def propose(_args, request):
             return [service("restart", "nginx")], "base", None
-        host = FakeHost({"systemctl show": (0, "loaded\n", "")})
+        host = FakeHost({"systemctl show": unit_status("nginx")})
         record = admin_cli.run("give nginx a kick", args=self.args(yes=True), host=host, interactive=False,
                                propose=propose)
         self.assertEqual(record["trust"], "model_proposal")

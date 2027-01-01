@@ -48,17 +48,24 @@ confirm it, and the reply carries the accepted form, which the checks read.
 
 ## Looking first
 
-Before asking, kilix-needle checks that the service exists and is not masked,
-which process a PID or a program name is and who owns it, and what `apt-get -s`
-would install or remove. It refuses:
+Before asking, kilix-needle checks each target on the machine. A refusal
+anywhere in a request prevents the whole plan from running.
 
-- removing an Essential or required package;
-- a removal that takes more than ten other packages along;
-- an install or upgrade that removes anything;
-- a program name matching more than five processes;
-- the request's own shell or caller;
-- stopping or disabling `ssh`, the network services or anything that keeps the
-  session (D-Bus, logind, display managers, getty, user managers).
+- For a service it checks the systemd unit, its canonical name and its aliases
+  in the requested scope. It protects the login and desktop services, D-Bus,
+  getty and user managers. It refuses to stop or disable remote access and
+  networking. It also refuses to enable a static or masked unit.
+- A program name is literal, even when it contains a dot or plus sign. For a
+  long name, the runner checks the full executable name against the shortened
+  Linux task name. Use a PID if the full name is unavailable. More than five
+  matches require a PID. The caller, its ancestors, the terminal broker,
+  the display manager and the desktop are protected, including by PID.
+- Each requested install must appear by its own name in the apt simulation
+  or already be installed. An install or upgrade may not remove anything.
+  A removal that would take more than ten other packages with it is refused.
+  Every removal, including a dependency, is checked for Essential or required
+  status and against the list of packages that keep the system usable. That
+  list includes the kernel, boot loader, networking, sudo and the desktop.
 
 ## Consent
 
@@ -73,9 +80,19 @@ proposal wait for a person.
 Fixed executables, argv only, no shell, a minimal environment, bounded time and
 output. A system-scope change runs through `sudo`: with its own password prompt
 for a person at a terminal, `sudo -n` otherwise, which works only where sudo
-allows it. kilix-needle never reads or stores a password. Steps run in order and
-stop at the first failure. The request history records the request, the actions
-and their outcomes, never command output.
+allows it. kilix-needle never reads or stores a password. Noninteractive apt
+commands set `DEBIAN_FRONTEND=noninteractive` after sudo. Use `--agent --dry-run`
+at a terminal to see the exact noninteractive command, including sudo.
+
+Before each change the runner checks the service identity, the process owner
+and start time, or the simulated package list again. It stops if they changed.
+After a service command it verifies the requested active or enabled state.
+A refresh reports a failure if a repository could not be fetched.
+
+Steps run in order. A failure stops later steps and leaves any earlier changes
+in place. For example, refreshing the package lists can change a proposed
+upgrade. In that case, review the new upgrade plan separately. The request
+history records the request, actions and outcomes without command output.
 
 ## Scoring
 

@@ -142,10 +142,27 @@ _UNTOUCHABLE_UNITS = frozenset({"dbus", "dbus-broker", "systemd-logind", "system
                                 "systemd-udevd", "gdm", "gdm3", "lightdm", "sddm",
                                 "display-manager", "polkit", "init"})
 _UNTOUCHABLE_PREFIXES = ("getty@", "systemd-", "user@", "user-runtime-dir@")
-_UNTOUCHABLE_PROGRAMS = frozenset({"systemd", "init", "sshd", "dbus-daemon", "dbus-broker",
+_UNTOUCHABLE_PROGRAMS = frozenset({"systemd", "init", "sshd", "sshd-session", "dbus-daemon", "dbus-broker",
                                    "Xorg", "Xwayland", "gnome-shell", "kwin_x11", "kwin_wayland",
                                    "systemd-logind", "systemd-journald", "polkitd", "login", "sudo",
-                                   "kitty", "kilix", "kitty-pty-broker"})
+                                   "kitty", "kilix", "kitty-pty-broker", "kilix-95", "openbox",
+                                   "lightdm", "gdm", "gdm3", "sddm", "NetworkManager", "systemd-networkd",
+                                   "systemd-resolved", "wpa_supplicant"})
+# Linux exposes at most 15 bytes of a task name. Protect either spelling.
+_PROTECTED_NAMES = _UNTOUCHABLE_PROGRAMS | {n[:15] for n in _UNTOUCHABLE_PROGRAMS}
+_PROTECTED_PACKAGES = frozenset({
+    "sudo", "sudo-rs", "network-manager", "ifupdown", "wpasupplicant", "openssh-server",
+    "dbus", "systemd", "systemd-sysv", "systemd-resolved", "systemd-boot", "systemd-boot-efi",
+    "lightdm", "gdm3", "sddm", "openbox", "xserver-xorg", "xserver-xorg-core",
+    "kilix", "kilix-95", "plebian-os", "plebian-os-tools", "initramfs-tools", "initramfs-tools-core",
+    "grub", "shim", "shim-signed", "shim-unsigned", "u-boot", "extlinux", "flash-kernel",
+})
+
+
+def protected_package(name: str) -> bool:
+    """The named package or a dependency that must survive a removal."""
+    name = name.partition(":")[0]
+    return name in _PROTECTED_PACKAGES or name.startswith(("linux-image-", "grub-", "grub2-", "u-boot-"))
 
 
 def refused(act: Action) -> str | None:
@@ -158,8 +175,10 @@ def refused(act: Action) -> str | None:
         if a["operation"] in ("stop", "disable") and unit in _KEEP_RUNNING:
             return f"stopping or disabling {unit} can cut remote access or the network"
     if act.kind == "process":
-        if a.get("name") in _UNTOUCHABLE_PROGRAMS:
+        if a.get("name") in _PROTECTED_NAMES:
             return f"{a['name']} keeps the session running; it is not signalled from here"
+    if act.kind == "packages" and a["operation"] in ("remove", "purge") and protected_package(a["package"]):
+        return f"cannot remove {a['package']} because it keeps the system usable"
     return None
 
 

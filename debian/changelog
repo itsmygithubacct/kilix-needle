@@ -1,3 +1,15 @@
+kilix-needle (0.20261116+packaging18) UNRELEASED; urgency=medium
+
+  * Add kilix-needle admin for services, processes, packages and updates.
+    Show the plan before making changes. Keep high-impact actions and
+    model proposals subject to confirmation at a terminal.
+  * Check service names and aliases, verify the resulting service state
+    and protect the desktop, terminal broker and login session by PID.
+  * Check exact package names, refuse removals of system components and
+    keep unattended installs noninteractive through sudo.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 01 Jan 2027 14:45:58 +0000
+
 kilix-needle (0.20261116+packaging17) UNRELEASED; urgency=medium
 
   * Use the toolkit that shows installed package versions.
